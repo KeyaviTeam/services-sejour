@@ -1,0 +1,28 @@
+# Base PostgreSQL locale du service Services du séjour, pour le développement.
+#
+#   docker compose up -d
+#
+# Port 5434 : le 5432 est souvent pris (PostgreSQL du poste, Spring) et le
+# 5433 par la base du service Communication. Chaque service a SA base.
+#
+# Le mot de passe ci-dessous ne protège qu'une base jetable sur le poste du
+# développeur. En production, la chaîne de connexion vient d'une variable
+# d'environnement (ConnectionStrings__StayServices), jamais d'un fichier.
+services:
+  postgres-stay-services:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: atoo_stay_services
+      POSTGRES_USER: atoo_stay_services
+      POSTGRES_PASSWORD: local-uniquement
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - stay-services-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atoo_stay_services -d atoo_stay_services"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  stay-services-data:
