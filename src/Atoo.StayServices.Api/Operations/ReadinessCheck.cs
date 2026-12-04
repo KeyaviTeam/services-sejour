@@ -9,11 +9,10 @@ namespace Atoo.StayServices.Api.Operations;
 /// de laisser chaque requête échouer.
 /// </summary>
 /// <remarks>
-/// Volontairement limité à la base. Le service Réservation n'en
-/// fait pas partie : s'il tombe, ce service reste utile (lister et
-/// traiter les demandes) et le dit par un code clair
-/// (<c>RESERVATION_SERVICE_UNAVAILABLE</c>). Le retirer du trafic pour une
-/// panne qui n'est pas la sienne aggraverait la situation.
+/// Volontairement limité à la base. RabbitMQ n'en fait pas partie : s'il
+/// tombe, les messages attendent dans leurs files et le service reste utile
+/// (demandes, avis, temps réel) ; il se reconnecte seul. Le retirer du trafic
+/// pour une panne qui n'est pas la sienne aggraverait la situation.
 /// </remarks>
 public sealed class ReadinessCheck(StayServicesDbContext db) : IHealthCheck
 {

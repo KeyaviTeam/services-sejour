@@ -5,6 +5,12 @@ routes changent d'adresse et le temps réel passe par SignalR.
 
 ## À faire
 
+0. **Jeton et hôtel** : le jeton Keycloak d'Atoo Business (realm `business`,
+   rôle `hotel-staff`) et, sur **chaque** appel, l'en-tête
+   `X-Establishment-Id: <hôtel sélectionné>`. Pour SignalR (pas d'en-tête
+   possible sur un WebSocket) : `/hubs/stay-services?establishmentId=<hôtel>`.
+   Changer d'hôtel = refaire la connexion temps réel. La connexion se ferme
+   aussi quand le jeton expire : se reconnecter avec le jeton rafraîchi.
 1. **Routes** (`src/shared/atoo/staff.ts`), préfixe
    `<adresse du service>/api/v1/stay-services/hotel` :
 
@@ -17,10 +23,12 @@ routes changent d'adresse et le temps réel passe par SignalR.
    | `POST /service-requests/{id}/done` | `POST /hotel/requests/{id}/done` |
    | `POST /service-requests/{id}/decline` | `POST /hotel/requests/{id}/decline` (`note` obligatoire) |
    | `PATCH /service-requests/{id}` | `PATCH /hotel/requests/{id}` (`{assignee}`) |
-   | `POST /service-requests` (saisie au comptoir) | **pas encore** : en attente du service Réservation |
+   | `POST /service-requests` (saisie au comptoir) | **pas encore** (plus tard) |
 
    Les réponses gardent la forme de `ServiceRequest` (même champs). `source`
-   vaut toujours `APP` pour l'instant.
+   vaut toujours `APP` pour l'instant. **`guestName` peut être `null`** tant
+   qu'Hébergement ne l'envoie pas : afficher la chambre (`roomCodes`) et la
+   référence à la place.
 2. **Retirer `MESSAGE`** de `ServiceCategory` : il n'existe plus.
 3. **Temps réel** : `@microsoft/signalr` sur `/hubs/stay-services`, événement
    `ServiceRequestUpdated` `{change, request}`. `CREATED` = nouvelle demande à

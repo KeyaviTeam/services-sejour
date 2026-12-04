@@ -11,7 +11,7 @@ namespace Atoo.StayServices.Api.Application;
 /// <summary>Avis du voyageur sur son séjour : un par réservation, le dernier remplace le précédent.</summary>
 public sealed class FeedbackService(
     StayServicesDbContext db,
-    IStayDirectory stays,
+    StayDirectory stays,
     TimeProvider clock,
     StayServicesMetrics metrics)
 {
@@ -26,14 +26,13 @@ public sealed class FeedbackService(
         return feedback is null ? null : FeedbackView.Of(feedback);
     }
 
-    public async Task<FeedbackView> RateAsync(Guid guestId, string reference, string guestToken, RateStayBody body, CancellationToken ct)
+    public async Task<FeedbackView> RateAsync(Guid guestId, string reference, RateStayBody body, CancellationToken ct)
     {
         var rating = body.Rating ?? throw new RuleException(RuleCode.InvalidRating, "Donnez une note de 1 à 5.");
 
-        // Le service Réservation dit si la réservation est au voyageur, et
-        // s'il est arrivé : on ne juge pas un séjour qui n'a pas commencé.
-        var stay = await stays.FindForGuestAsync(reference, guestToken, ct)
-            ?? throw new RuleException(RuleCode.StayNotFound, "Réservation introuvable.");
+        // On ne juge pas un séjour qui n'a pas commencé. Séjour inconnu ou à
+        // quelqu'un d'autre : même réponse que « pas encore arrivé ».
+        var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw StayFeedback.NotStarted();
         var key = StayReference.Key(stay.Reference);
 
         for (var attempt = 1; ; attempt++)

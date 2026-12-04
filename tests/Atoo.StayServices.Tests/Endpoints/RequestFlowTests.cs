@@ -11,8 +11,8 @@ namespace Atoo.StayServices.Tests.Endpoints;
 
 /// <summary>
 /// Les demandes de bout en bout : vraie chaîne HTTP, vraie sécurité, vrai
-/// PostgreSQL. Seuls le service Réservation, le temps réel et l'horloge sont
-/// simulés.
+/// PostgreSQL, séjours reçus par les vrais messages. Seuls le temps réel et
+/// l'horloge sont simulés.
 /// </summary>
 [Collection(PostgresTestGroup.Name)]
 public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
@@ -110,29 +110,28 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
-    public async Task La_reservation_d_un_autre_voyageur_est_introuvable()
+    public async Task Le_sejour_d_un_autre_voyageur_repond_comme_un_sejour_pas_commence()
     {
         var awa = new StayScenario(_api);
         var intruder = _api.ClientFor(TestTokens.Client(Guid.NewGuid().ToString()));
+        var unknown = new StayScenario(_api, StayPresence.NotArrived);
 
-        var response = await awa.SubmitAsync(by: intruder);
+        var foreign = await awa.SubmitAsync(by: intruder);
+        var notArrived = await unknown.SubmitAsync();
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("STAY_NOT_FOUND", await response.ProblemCodeAsync());
+        // Même statut, même code, même message : le curieux n'apprend pas
+        // que la référence existe et appartient à quelqu'un.
+        Assert.Equal(HttpStatusCode.Conflict, foreign.StatusCode);
+        Assert.Equal("STAY_NOT_IN_HOUSE", await foreign.ProblemCodeAsync());
+        Assert.Equal(notArrived.StatusCode, foreign.StatusCode);
+        Assert.Equal(await MessageOf(notArrived), await MessageOf(foreign));
         Assert.Empty(await awa.HotelListAsync());
     }
 
-    [Fact]
-    public async Task Une_saisie_invalide_ne_derange_pas_le_service_Reservation()
+    private static async Task<string?> MessageOf(HttpResponseMessage response)
     {
-        var stay = new StayScenario(_api);
-        var before = _api.Stays.Calls;
-
-        var response = await stay.SubmitAsync(category: "MESSAGE");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("INVALID_CATEGORY", await response.ProblemCodeAsync());
-        Assert.Equal(before, _api.Stays.Calls);
+        using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.GetProperty("message").GetString();
     }
 
     [Theory]
@@ -272,26 +271,20 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
-    public async Task Service_Reservation_en_panne_on_ne_cree_rien_mais_tout_le_reste_marche()
+    public async Task Apres_le_depart_plus_de_demande_mais_la_reception_termine_celles_en_cours()
     {
         var stay = new StayScenario(_api);
         var request = await stay.SubmittedAsync();
-        _api.Stays.IsDown = true;
-        try
-        {
-            var refused = await stay.SubmitAsync();
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
-            Assert.Equal("RESERVATION_SERVICE_UNAVAILABLE", await refused.ProblemCodeAsync());
+        await stay.DepartAsync();
 
-            // Lister, traiter, annuler : rien de tout ça ne dépend du service Réservation.
-            Assert.Single(await stay.GuestListAsync());
-            Assert.Single(await stay.HotelListAsync());
-            Assert.Equal(HttpStatusCode.OK, (await stay.HotelAsync("accept", request.PublicId)).StatusCode);
-        }
-        finally
-        {
-            _api.Stays.IsDown = false;
-        }
+        var refused = await stay.SubmitAsync();
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("STAY_NOT_IN_HOUSE", await refused.ProblemCodeAsync());
+
+        // Lister et traiter ne dépendent pas de la présence du voyageur.
+        Assert.Single(await stay.GuestListAsync());
+        Assert.Single(await stay.HotelListAsync());
+        Assert.Equal(HttpStatusCode.OK, (await stay.HotelAsync("accept", request.PublicId)).StatusCode);
     }
 
     [Fact]

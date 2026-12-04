@@ -10,16 +10,20 @@ public enum RuleCode
     /// <summary>Requête mal formée (référence invalide, champ manquant…).</summary>
     InvalidRequest,
 
-    // Introuvables : volontairement indistincts de « ce n'est pas à vous ».
-    // Répondre « existe mais interdit » apprendrait à un curieux qu'une
-    // réservation ou une demande existe.
-    StayNotFound,
+    /// <summary>
+    /// Introuvable : volontairement indistinct de « ce n'est pas à vous ».
+    /// Répondre « existe mais interdit » apprendrait à un curieux qu'une
+    /// demande existe.
+    /// </summary>
     RequestNotFound,
 
-    /// <summary>Le voyageur n'est pas (ou plus) installé à l'hôtel : pas de demande possible.</summary>
+    /// <summary>
+    /// Le voyageur n'est pas (ou plus) installé à l'hôtel : pas de demande
+    /// possible. Aussi la réponse pour un séjour inconnu ou à quelqu'un d'autre.
+    /// </summary>
     StayNotInHouse,
 
-    /// <summary>Avis impossible avant l'arrivée.</summary>
+    /// <summary>Avis impossible avant l'arrivée (même remarque que <see cref="StayNotInHouse"/>).</summary>
     StayNotStarted,
 
     /// <summary>L'action ne correspond plus à l'état de la demande (déjà acceptée, déjà terminée…).</summary>
@@ -38,16 +42,13 @@ public enum RuleCode
     /// <summary>Trop de demandes en attente pour ce séjour.</summary>
     TooManyPendingRequests,
 
-    /// <summary>Limite générale de requêtes par compte dépassée.</summary>
-    TooManyRequests,
-
-    /// <summary>Le service Réservation ne répond pas : réessayer plus tard.</summary>
-    ReservationServiceUnavailable,
+    /// <summary>Limite générale de requêtes dépassée (même code que l'ancien backend).</summary>
+    ApiRateLimitExceeded,
 }
 
 /// <summary>
 /// Levée par le domaine quand une action est refusée par une règle métier.
-/// La couche HTTP la traduit en réponse <c>problem+json</c> avec son code.
+/// La couche HTTP la traduit en réponse au format commun, avec son code.
 /// </summary>
 public sealed class RuleException : Exception
 {

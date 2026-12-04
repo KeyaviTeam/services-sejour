@@ -2,8 +2,15 @@
 
 Préfixe : `/api/v1/stay-services`. JSON partout. Rubriques et statuts en
 majuscules (`ROOM_SERVICE`, `IN_PROGRESS`). Dates en ISO 8601 UTC.
-Erreurs au format `application/problem+json`, avec un `code` stable (voir
-« Erreurs »).
+Erreurs au format commun des services Atoo (`timestamp`, `status`, `code`,
+`message`, `path`, `traceId`), avec un `code` stable (voir « Erreurs »).
+Chaque réponse porte l'en-tête `X-Trace-Id`.
+
+Jetons : Keycloak, `Authorization: Bearer …`. Voyageur : realm `client`,
+application `atoo-mobile`, rôle `client`. Employé : realm `business`,
+application `atoo-business`, rôle `hotel-staff`, et l'hôtel pour lequel il
+agit dans l'en-tête `X-Establishment-Id`. Tout autre jeton (agent ATOO,
+compte de service) : 401.
 
 ## 1. Une demande
 
@@ -41,10 +48,13 @@ Vue du **voyageur** :
 
 Vue de l'**hôtel** : la même, plus `guestName`, `assignee` (personne qui
 s'en charge) et `source` (`APP` ; `DESK` viendra avec la saisie au comptoir).
+`guestName` peut être `null` : il vient du message d'arrivée d'Hébergement,
+qui ne l'envoie pas encore. Afficher alors la chambre (`roomCodes`) et la
+référence.
 
 `amount` : montant à régler **à la livraison**, entier en FCFA, ou `null`.
 
-## 2. Routes du voyageur (jeton `CLIENT`)
+## 2. Routes du voyageur (jeton du realm `client`)
 
 | Méthode et chemin | Rôle | Réponse |
 | --- | --- | --- |
@@ -61,10 +71,22 @@ Règles :
 - Noter : à partir de l'arrivée, y compris après le départ (`STAY_NOT_STARTED`
   avant). Note de 1 à 5, commentaire de 500 caractères au plus (refusé, pas
   coupé).
-- Une réservation qui n'est pas au voyageur : `STAY_NOT_FOUND` (404), comme
-  une réservation inexistante.
+- Un séjour inconnu (arrivée pas encore enregistrée) ou qui n'est pas au
+  voyageur reçoit **la même réponse** qu'un séjour pas commencé
+  (`STAY_NOT_IN_HOUSE` pour une demande, `STAY_NOT_STARTED` pour un avis) :
+  rien ne révèle qu'une référence existe chez quelqu'un d'autre.
+- L'arrivée et le départ viennent des messages d'Hébergement
+  (`stay.checked_in`, `stay.checked_out`) : ils prennent effet en quelques
+  instants, sans appel entre services.
 
-## 3. Routes de l'hôtel (jeton `EMPLOYEE`, permission `stay.requests`)
+## 3. Routes de l'hôtel (jeton du realm `business`, permission `stay.requests`)
+
+Chaque appel porte `X-Establishment-Id: <identifiant de l'hôtel>`. Le service
+vérifie, dans sa copie des droits (message `staff.access.updated`), que
+l'employé travaille dans cet hôtel et qu'il a `stay.requests` (le
+propriétaire l'a d'office). Sinon 403 : `ESTABLISHMENT_REQUIRED` (en-tête
+absent), `ESTABLISHMENT_ACCESS_DENIED` (pas dans cet hôtel) ou
+`INSUFFICIENT_PERMISSION` (sans la permission).
 
 | Méthode et chemin | Rôle |
 | --- | --- |
@@ -77,17 +99,19 @@ Règles :
 | `PATCH /hotel/requests/{id}` `{assignee}` | Confier à quelqu'un (`null` : personne), tant que la demande est ouverte |
 
 Toutes répondent 200 avec la demande (vue hôtel). Une demande d'un autre
-hôtel : `REQUEST_NOT_FOUND` (404). Le propriétaire (`isOwner`) a la permission
-d'office.
+hôtel : `REQUEST_NOT_FOUND` (404).
 
 Limites : `note` 255 caractères et `assignee` 100 (coupés au-delà),
 `delayMinutes` de 0 à 1440, `amount` entier de 0 à 10 000 000.
 
 ## 4. Temps réel
 
-SignalR sur `/hubs/stay-services` (jeton dans l'en-tête, ou en
-`?access_token=` pour un WebSocket de navigateur). Lecture seule : les
-applications n'envoient rien sur ce canal.
+SignalR sur `/hubs/stay-services`. Jeton dans l'en-tête, ou en
+`?access_token=` pour un WebSocket de navigateur (accepté sur ce chemin
+seulement). Un employé donne son hôtel en `X-Establishment-Id`, ou en
+`?establishmentId=` depuis un navigateur. Lecture seule : les applications
+n'envoient rien sur ce canal. La connexion se ferme quand le jeton expire :
+l'application se reconnecte avec un jeton neuf.
 
 Un seul événement, `ServiceRequestUpdated` :
 
@@ -102,7 +126,7 @@ Un seul événement, `ServiceRequestUpdated` :
 | --- | --- |
 | Voyageur | Ses demandes, sur tous ses appareils (vue voyageur). Pas `ASSIGNED`. |
 | Employé avec `stay.requests` | Les demandes de **son** hôtel (vue hôtel). |
-| Autres | Connexion fermée aussitôt. |
+| Autres | Connexion refusée (401 ou 403). |
 
 Une notification peut se perdre (appli fermée) : à l'ouverture, les
 applications relisent l'état par l'API.
@@ -120,13 +144,16 @@ applications relisent l'état par l'API.
 | `DECLINE_REASON_REQUIRED` | 400 | Refus sans raison |
 | `INVALID_RATING` | 400 | Note absente ou hors de 1 à 5 |
 | `COMMENT_TOO_LONG` | 400 | Commentaire de plus de 500 caractères |
-| `STAY_NOT_FOUND` | 404 | Réservation inexistante ou d'un autre voyageur |
 | `REQUEST_NOT_FOUND` | 404 | Demande inexistante, d'un autre voyageur ou d'un autre hôtel |
-| `STAY_NOT_IN_HOUSE` | 409 | Demande avant l'arrivée ou après le départ |
-| `STAY_NOT_STARTED` | 409 | Avis avant l'arrivée |
+| `STAY_NOT_IN_HOUSE` | 409 | Demande avant l'arrivée ou après le départ (ou séjour d'un autre) |
+| `STAY_NOT_STARTED` | 409 | Avis avant l'arrivée (ou séjour d'un autre) |
 | `REQUEST_STATUS_CONFLICT` | 409 | Action impossible dans l'état actuel (déjà acceptée par un collègue, déjà annulée…) |
 | `TOO_MANY_PENDING_REQUESTS` | 429 | 5 demandes déjà en attente |
-| `TOO_MANY_REQUESTS` | 429 | Limite générale de requêtes |
-| `RESERVATION_SERVICE_UNAVAILABLE` | 503 | Le service Réservation ne répond pas |
+| `API_RATE_LIMIT_EXCEEDED` | 429 | Limite générale de requêtes (avec `Retry-After`) |
 
-Le `title` de l'erreur est en français et peut être montré tel quel.
+S'y ajoutent les refus d'accès communs : `TOKEN_INVALID` (401, jeton absent,
+expiré ou non admis), `FORBIDDEN_ACTOR_TYPE` (403, un voyageur sur une route
+de l'hôtel ou un employé sur une route du voyageur) et les trois 403 de la
+section 3.
+
+Le `message` de l'erreur est en français et peut être montré tel quel.

@@ -5,7 +5,7 @@ namespace Atoo.StayServices.Api.Operations;
 
 /// <summary>
 /// Les chiffres métier du service : demandes créées et clôturées, avis
-/// donnés, pannes du service Réservation.
+/// donnés, messages reçus, jetons refusés.
 /// </summary>
 /// <remarks>
 /// Des compteurs seulement, sans identifiant de personne, d'hôtel ou de
@@ -20,7 +20,8 @@ public sealed class StayServicesMetrics
     private readonly Counter<long> _requestsCreated;
     private readonly Counter<long> _requestsClosed;
     private readonly Counter<long> _feedbackSubmitted;
-    private readonly Counter<long> _reservationServiceFailures;
+    private readonly Counter<long> _messages;
+    private readonly Counter<long> _tokensRejected;
 
     public StayServicesMetrics(IMeterFactory meters)
     {
@@ -28,8 +29,10 @@ public sealed class StayServicesMetrics
         _requestsCreated = meter.CreateCounter<long>("atoo.stay_requests.created", "{request}", "Demandes envoyées par des voyageurs, par rubrique.");
         _requestsClosed = meter.CreateCounter<long>("atoo.stay_requests.closed", "{request}", "Demandes terminées, refusées ou annulées, par issue.");
         _feedbackSubmitted = meter.CreateCounter<long>("atoo.stay_feedback.submitted", "{feedback}", "Avis donnés ou modifiés.");
-        _reservationServiceFailures = meter.CreateCounter<long>(
-            "atoo.reservation_service.failures", "{failure}", "Réponses manquantes ou inexploitables du service Réservation.");
+        _messages = meter.CreateCounter<long>(
+            "atoo.stay_services.messages", "{message}", "Messages RabbitMQ reçus, par type et par issue (processed, duplicate, ignored, rejected, retried).");
+        _tokensRejected = meter.CreateCounter<long>(
+            "atoo.stay_services.tokens.rejected", "{token}", "Jetons refusés (signature, émetteur, dates, application ou rôle non admis).");
     }
 
     public void RequestCreated(ServiceCategory category) =>
@@ -40,5 +43,9 @@ public sealed class StayServicesMetrics
 
     public void FeedbackSubmitted() => _feedbackSubmitted.Add(1);
 
-    public void ReservationServiceFailed() => _reservationServiceFailures.Add(1);
+    /// <param name="type">Type du message (jamais son contenu).</param>
+    public void MessageHandled(string type, string outcome) =>
+        _messages.Add(1, new KeyValuePair<string, object?>("type", type), new KeyValuePair<string, object?>("outcome", outcome));
+
+    public void TokenRejected() => _tokensRejected.Add(1);
 }

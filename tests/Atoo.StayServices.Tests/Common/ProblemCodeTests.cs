@@ -11,7 +11,6 @@ public sealed class ProblemCodeTests
     public static TheoryData<RuleCode, string, int> Contract => new()
     {
         { RuleCode.InvalidRequest, "INVALID_REQUEST", 400 },
-        { RuleCode.StayNotFound, "STAY_NOT_FOUND", 404 },
         { RuleCode.RequestNotFound, "REQUEST_NOT_FOUND", 404 },
         { RuleCode.StayNotInHouse, "STAY_NOT_IN_HOUSE", 409 },
         { RuleCode.StayNotStarted, "STAY_NOT_STARTED", 409 },
@@ -25,16 +24,15 @@ public sealed class ProblemCodeTests
         { RuleCode.InvalidRating, "INVALID_RATING", 400 },
         { RuleCode.CommentTooLong, "COMMENT_TOO_LONG", 400 },
         { RuleCode.TooManyPendingRequests, "TOO_MANY_PENDING_REQUESTS", 429 },
-        { RuleCode.TooManyRequests, "TOO_MANY_REQUESTS", 429 },
-        { RuleCode.ReservationServiceUnavailable, "RESERVATION_SERVICE_UNAVAILABLE", 503 },
+        { RuleCode.ApiRateLimitExceeded, "API_RATE_LIMIT_EXCEEDED", 429 },
     };
 
     [Theory]
     [MemberData(nameof(Contract))]
     public void Chaque_regle_a_son_code_et_son_statut_HTTP(RuleCode rule, string code, int status)
     {
-        Assert.Equal(code, RuleProblemHandler.CodeOf(rule));
-        Assert.Equal(status, RuleProblemHandler.StatusOf(rule));
+        Assert.Equal(code, ApiExceptionHandler.CodeOf(rule));
+        Assert.Equal(status, ApiExceptionHandler.StatusOf(rule));
     }
 
     [Fact]

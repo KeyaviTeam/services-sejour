@@ -1,49 +1,103 @@
 using System.Text;
 using Atoo.StayServices.DevTools;
 
-// Outils de développement du service Services du séjour. Voir le README,
-// section « Tester en local sans Spring ».
+// Outils de développement du service Services du séjour, branchés sur l'infra
+// commune locale (atoo-infra). Voir le README, section « Outils de développement ».
 //
-//   secret            crée un secret JWT provisoire (si aucun n'existe)
-//   reservation       lance le faux service Réservation (port 8090)
-//   jeton <rôle>      affiche un jeton de test (voyageur, receptionniste…)
-//   demo [adresse]    joue un scénario complet contre le service lancé
+//   secrets                    écrit la connexion à la base et le mot de passe RabbitMQ
+//   migrer                     crée ou met à jour les tables (compte sejour_flyway)
+//   droits <rôle> [-r]         donne (ou retire avec -r) ses droits à un employé de test
+//   jeton <rôle>               affiche un vrai jeton du Keycloak local
+//   arrivee [chambre] [--nom texte]
+//                              le voyageur de test arrive (message stay.checked_in)
+//   depart <référence>         il repart (message stay.checked_out)
+//   demo                       un séjour complet contre le service lancé en local
 
 Console.OutputEncoding = Encoding.UTF8;
 
+const string Usage =
+    "Commandes : secrets | migrer | droits <rôle> [-r] | jeton <rôle> | arrivee [chambre] [--nom texte] | depart <référence> | demo";
+
 var command = args.FirstOrDefault()?.ToLowerInvariant();
-if (command == "secret")
+var roles = string.Join(", ", DevData.People.Select(p => p.Role));
+if (command is not ("secrets" or "migrer" or "droits" or "jeton" or "arrivee" or "depart" or "demo"))
 {
-    return DevSecret.CreateProvisional();
+    Console.WriteLine(Usage);
+    return command is null ? 0 : 1;
 }
 
-var secret = DevSecret.Read();
-if (command is "reservation" or "jeton" or "demo" && !DevSecret.IsUsable(secret))
+var env = DevInfra.ReadEnv();
+if (env is null)
 {
-    Console.WriteLine($"Aucun secret JWT de développement (au moins {DevSecret.MinimumBytes} octets).");
-    Console.WriteLine("Lancez d'abord : dotnet run --project tools/Atoo.StayServices.DevTools -- secret");
     return 1;
 }
 
-switch (command)
+try
 {
-    case "reservation":
-        return await FakeReservationService.RunAsync(args[1..], secret!);
+    switch (command)
+    {
+        case "secrets":
+            return DevSecrets.Write(env);
 
-    case "jeton":
-        var person = args.Length > 1 ? DevData.FindPerson(args[1]) : null;
-        if (person is null)
+        case "migrer":
+            return DevInfra.Migrate(env);
+
+        case "droits":
+            var employee = args.Length > 1 ? DevData.FindPerson(args[1]) : null;
+            if (employee?.Permissions is null)
+            {
+                Console.WriteLine("Rôle attendu : " + string.Join(", ", DevData.People.Where(p => p.Permissions is not null).Select(p => p.Role)));
+                return 1;
+            }
+            return await DevDatabase.GrantAsync(employee, env, revoke: args.Contains("-r"));
+
+        case "arrivee":
         {
-            Console.WriteLine("Rôle attendu : " + string.Join(", ", DevData.People.Select(p => p.Role)));
-            return 1;
+            // « arrivee 305 --nom "Awa Traoré" » : chambre et nom facultatifs.
+            var nameAt = Array.IndexOf(args, "--nom");
+            var guestName = nameAt > 0 && nameAt + 1 < args.Length ? args[nameAt + 1] : null;
+            var room = args.Length > 1 && args[1] != "--nom" ? args[1] : "204";
+            var reference = DevMessages.NewReference();
+            var guest = await DevKeycloak.SubjectAsync(DevData.FindPerson("voyageur")!, env);
+            await DevMessages.CheckInAsync(reference, guest, room, guestName, env);
+            Console.WriteLine($"Arrivée publiée : séjour {reference}, chambre {room}, voyageur client.test.");
+            Console.WriteLine($"Départ : dotnet run --project tools/Atoo.StayServices.DevTools -- depart {reference}");
+            return 0;
         }
-        Console.WriteLine(DevTokens.For(person, secret!));
-        return 0;
 
-    case "demo":
-        return await DemoScenario.RunAsync(args.Length > 1 ? args[1] : "http://localhost:5081", secret!);
+        case "depart":
+        {
+            if (args.Length < 2)
+            {
+                Console.WriteLine("Référence attendue (affichée par « arrivee »).");
+                return 1;
+            }
+            var guest = await DevKeycloak.SubjectAsync(DevData.FindPerson("voyageur")!, env);
+            await DevMessages.CheckOutAsync(args[1], guest, env);
+            Console.WriteLine($"Départ publié : séjour {args[1]} terminé.");
+            return 0;
+        }
 
-    default:
-        Console.WriteLine("Commandes : secret | reservation | jeton <rôle> | demo [adresse-du-service]");
-        return command is null ? 0 : 1;
+        case "demo":
+            return await DevDemo.RunAsync(env);
+
+        default: // jeton
+            var person = args.Length > 1 ? DevData.FindPerson(args[1]) : null;
+            if (person is null)
+            {
+                Console.WriteLine("Rôle attendu : " + roles);
+                return 1;
+            }
+            // Le jeton seul sur la sortie : utilisable tel quel dans un script.
+            // Il expire en 15 minutes (réglage des realms d'atoo-infra).
+            Console.WriteLine(await DevKeycloak.TokenAsync(person, env));
+            return 0;
+    }
+}
+catch (Exception error) when (error is InvalidOperationException or FormatException or HttpRequestException or Npgsql.NpgsqlException
+    || DevDemo.IsDemoFailure(error))
+{
+    // Messages sans secret : noms de variables, codes d'erreur Keycloak, RabbitMQ ou PostgreSQL.
+    Console.WriteLine(error.Message);
+    return 1;
 }

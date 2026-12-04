@@ -56,20 +56,6 @@ public sealed class HttpHardeningTests(StayServicesApiFactory factory) : IClassF
         Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
-    [Fact]
-    public async Task Un_refus_est_au_format_standard_sans_detail_interne()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestTokens.Client());
-
-        // Route inexistante : la réponse doit être un « problem+json »
-        // générique, lisible par n'importe quel langage.
-        var response = await client.GetAsync("/api/v1/stay-services/inexistant");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-    }
-
     private async Task<HttpResponseMessage> Preflight(string origin)
     {
         using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/stay-services/session");

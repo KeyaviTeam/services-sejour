@@ -42,7 +42,7 @@ public sealed record HotelRequestView(
     string Message,
     ServiceStatus Status,
     string? RoomCodes,
-    string GuestName,
+    string? GuestName,
     string? HotelNote,
     decimal? Amount,
     string Currency,
@@ -58,8 +58,7 @@ public sealed record HotelRequestView(
 {
     /// <summary>
     /// Toutes les demandes viennent de l'application pour l'instant. « DESK »
-    /// (saisie au comptoir) arrivera avec l'endpoint de service à service du
-    /// service Réservation.
+    /// (saisie au comptoir) arrivera plus tard.
     /// </summary>
     public const string FromApp = "APP";
 

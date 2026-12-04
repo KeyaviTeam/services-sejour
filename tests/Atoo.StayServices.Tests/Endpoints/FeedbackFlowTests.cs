@@ -56,7 +56,8 @@ public sealed class FeedbackFlowTests(PostgresFixture database) : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
         Assert.Equal("STAY_NOT_STARTED", await early.ProblemCodeAsync());
 
-        _api.Stays.SetPresence(stay.Reference, StayPresence.Departed);
+        // Le départ arrive seul (l'arrivée a été perdue ou viendra plus tard) : séjour terminé, avis possible.
+        await stay.DepartAsync();
         Assert.Equal(HttpStatusCode.OK, (await RateAsync(stay, new { rating = 5 })).StatusCode);
     }
 
@@ -84,7 +85,9 @@ public sealed class FeedbackFlowTests(PostgresFixture database) : IDisposable
         var write = await RateAsync(awa, new { rating = 1 }, intruder);
         var read = await intruder.GetAsync($"{awa.GuestRoute()}/feedback");
 
-        Assert.Equal(HttpStatusCode.NotFound, write.StatusCode);
+        // Même réponse qu'un séjour pas encore commencé : rien n'est révélé.
+        Assert.Equal(HttpStatusCode.Conflict, write.StatusCode);
+        Assert.Equal("STAY_NOT_STARTED", await write.ProblemCodeAsync());
         Assert.Equal(HttpStatusCode.NoContent, read.StatusCode);
         var mine = await (await awa.Guest.GetAsync($"{awa.GuestRoute()}/feedback")).ReadAsync<FeedbackView>();
         Assert.Equal(2, mine.Rating);

@@ -123,8 +123,11 @@ public sealed class ServiceRequest
 
     public string ReservationReference { get; private set; } = string.Empty;
 
-    /// <summary>Nom du voyageur au moment de la demande, pour la réception.</summary>
-    public string GuestName { get; private set; } = string.Empty;
+    /// <summary>
+    /// Nom du voyageur au moment de la demande, pour la réception ; <c>null</c>
+    /// tant qu'Hébergement ne l'envoie pas (la réception voit alors la chambre).
+    /// </summary>
+    public string? GuestName { get; private set; }
 
     /// <summary>Chambre au moment de la demande, pour savoir où aller.</summary>
     public string? RoomNumber { get; private set; }
@@ -168,13 +171,16 @@ public sealed class ServiceRequest
     /// <summary>La demande attend-elle encore l'hôtel, ou est-elle en cours ?</summary>
     public bool IsOpen => Status is ServiceStatus.Pending or ServiceStatus.Accepted or ServiceStatus.InProgress;
 
+    /// <summary>Refus quand le voyageur n'est pas installé à l'hôtel (ou que le séjour n'est pas le sien).</summary>
+    public static RuleException NotInHouse() => new(RuleCode.StayNotInHouse,
+        "Les services de l'hôtel s'ouvrent une fois votre arrivée enregistrée à la réception.");
+
     /// <summary>Le voyageur écrit sa demande. Seul un voyageur installé à l'hôtel peut le faire.</summary>
     public static ServiceRequest Submit(StayContext stay, Guid guestId, ServiceCategory category, string? message, DateTimeOffset now)
     {
         if (stay.Presence != StayPresence.InHouse)
         {
-            throw new RuleException(RuleCode.StayNotInHouse,
-                "Les services de l'hôtel s'ouvrent une fois votre arrivée enregistrée à la réception.");
+            throw NotInHouse();
         }
 
         var text = message?.Trim() ?? string.Empty;

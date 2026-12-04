@@ -39,20 +39,24 @@ public sealed class FeedbackRaceTests(PostgresFixture database)
     [Fact]
     public async Task L_envoi_qui_bute_sur_l_avis_concurrent_est_rejoue_en_mise_a_jour()
     {
+        // Un séjour en cours, enregistré comme le ferait le message d'arrivée.
         var guestId = Guid.NewGuid();
-        var stay = new StayContext($"ATOO-{Guid.NewGuid():N}"[..20], Guid.NewGuid(), "Awa Traoré", "204", StayPresence.InHouse);
-        var stays = new FakeStays();
-        stays.Add(guestId, stay);
+        var stay = new StayContext($"ATOO-{Guid.NewGuid():N}"[..20].ToUpperInvariant(), Guid.NewGuid(), "Awa Traoré", "204", StayPresence.InHouse);
+        await using (var setup = database.NewContext())
+        {
+            await new StayEventService(setup).ApplyAsync(new StayCheckedIn(
+                Guid.NewGuid(), stay.Reference, stay.EstablishmentId, guestId, stay.GuestName, ["204"],
+                DateTimeOffset.UtcNow, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2)), DateTimeOffset.UtcNow), CancellationToken.None);
+        }
 
         var options = new DbContextOptionsBuilder<StayServicesDbContext>();
         DatabaseSetup.Configure(options, database.ConnectionString);
         options.AddInterceptors(new CompetingFeedback(database, stay));
         await using var db = new StayServicesDbContext(options.Options);
         using var metrics = new TestMetrics();
-        var service = new FeedbackService(db, stays, TimeProvider.System, metrics.Metrics);
+        var service = new FeedbackService(db, new StayDirectory(db), TimeProvider.System, metrics.Metrics);
 
-        var saved = await service.RateAsync(guestId, stay.Reference, TestTokens.Client(guestId.ToString()),
-            new RateStayBody(5, "Parfait"), CancellationToken.None);
+        var saved = await service.RateAsync(guestId, stay.Reference, new RateStayBody(5, "Parfait"), CancellationToken.None);
 
         // Pas d'erreur pour le voyageur, un seul avis, et c'est le sien (le dernier arrivé).
         Assert.Equal(5, saved.Rating);

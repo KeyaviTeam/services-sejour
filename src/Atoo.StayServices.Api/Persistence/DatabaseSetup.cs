@@ -20,8 +20,8 @@ public static class DatabaseSetup
 {
     public static IServiceCollection AddStayServicesDatabase(this IServiceCollection services, IConfiguration configuration)
     {
-        // Comme pour le secret JWT : sans base configurée, le service refuse
-        // de démarrer au lieu d'échouer à la première demande d'un voyageur.
+        // Sans base configurée, le service refuse de démarrer au lieu
+        // d'échouer à la première demande d'un voyageur.
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
             .Validate(o => !string.IsNullOrWhiteSpace(o.StayServices),
@@ -42,16 +42,19 @@ public static class DatabaseSetup
 }
 
 /// <summary>
-/// Utilisé uniquement par l'outil <c>dotnet ef</c> pour générer les
-/// migrations. Il n'ouvre aucune connexion : générer une migration compare
-/// le modèle C# au dernier instantané, sans toucher à une base.
+/// Utilisé uniquement par l'outil <c>dotnet ef</c>. Générer une migration
+/// n'ouvre aucune connexion : on compare le modèle C# au dernier instantané.
+/// Pour APPLIQUER les migrations, la connexion (compte sejour_flyway,
+/// propriétaire des tables) vient de la variable
+/// <c>ConnectionStrings__StayServices</c> ; jamais d'un fichier.
 /// </summary>
 internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<StayServicesDbContext>
 {
     public StayServicesDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<StayServicesDbContext>();
-        DatabaseSetup.Configure(options, "Host=localhost;Database=atoo_stay_services_design");
+        DatabaseSetup.Configure(options,
+            Environment.GetEnvironmentVariable("ConnectionStrings__StayServices") ?? "Host=localhost;Database=atoo_stay_services_design");
         return new StayServicesDbContext(options.Options);
     }
 }

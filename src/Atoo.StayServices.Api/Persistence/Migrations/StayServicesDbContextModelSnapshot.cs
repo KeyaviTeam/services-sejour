@@ -82,7 +82,6 @@ namespace Atoo.StayServices.Api.Persistence.Migrations
                         .HasColumnName("guest_id");
 
                     b.Property<string>("GuestName")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("guest_name");
@@ -109,8 +108,8 @@ namespace Atoo.StayServices.Api.Persistence.Migrations
                         .HasColumnName("reservation_reference");
 
                     b.Property<string>("RoomNumber")
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("room_number");
 
                     b.Property<DateTimeOffset?>("StartedAt")
@@ -142,6 +141,109 @@ namespace Atoo.StayServices.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_service_request_amount", "amount IS NULL OR amount >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Atoo.StayServices.Api.Domain.StaffAccess", b =>
+                {
+                    b.Property<Guid>("EstablishmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("establishment_id");
+
+                    b.Property<Guid>("Subject")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject");
+
+                    b.Property<bool>("IsOwner")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_owner");
+
+                    b.PrimitiveCollection<string[]>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("permissions");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<bool>("Revoked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("revoked");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("EstablishmentId", "Subject")
+                        .HasName("pk_staff_access");
+
+                    b.ToTable("staff_access", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_access_revision", "revision >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Atoo.StayServices.Api.Domain.Stay", b =>
+                {
+                    b.Property<Guid>("ReservationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("reservation_id");
+
+                    b.Property<DateTimeOffset?>("CheckInEventAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("check_in_event_at");
+
+                    b.Property<DateOnly?>("CheckOut")
+                        .HasColumnType("date")
+                        .HasColumnName("check_out");
+
+                    b.Property<DateTimeOffset?>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<DateTimeOffset?>("CheckedOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<Guid>("EstablishmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("establishment_id");
+
+                    b.Property<Guid?>("GuestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("guest_id");
+
+                    b.Property<string>("GuestName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("guest_name");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("Rooms")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rooms");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("ReservationId")
+                        .HasName("pk_stays");
+
+                    b.HasIndex("Reference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_stays_reference");
+
+                    b.ToTable("stays", (string)null);
                 });
 
             modelBuilder.Entity("Atoo.StayServices.Api.Domain.StayFeedback", b =>
@@ -199,6 +301,29 @@ namespace Atoo.StayServices.Api.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_stay_feedback_rating", "rating BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("Atoo.StayServices.Api.Persistence.ProcessedMessage", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("Handler")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("handler");
+
+                    b.Property<DateTimeOffset>("ProcessedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("MessageId", "Handler")
+                        .HasName("pk_processed_messages");
+
+                    b.ToTable("processed_messages", (string)null);
                 });
 #pragma warning restore 612, 618
         }

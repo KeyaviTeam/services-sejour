@@ -5,7 +5,8 @@ namespace Atoo.StayServices.Tests.Endpoints;
 
 /// <summary>
 /// Chaque route, frappée par chaque type de porteur : seul le bon passe.
-/// Aucune base n'est nécessaire : le refus arrive avant tout traitement.
+/// Aucune base n'est nécessaire : le refus arrive avant tout traitement. Les
+/// droits d'un employé sur un hôtel (lus en base) sont testés dans PolicyTests.
 /// </summary>
 public sealed class AccessTests(StayServicesApiFactory factory) : IClassFixture<StayServicesApiFactory>
 {
@@ -58,19 +59,27 @@ public sealed class AccessTests(StayServicesApiFactory factory) : IClassFixture<
 
     [Theory]
     [MemberData(nameof(GuestRoutes))]
-    public async Task Les_routes_du_voyageur_sont_fermees_aux_employes_et_a_ATOO(string method, string url)
+    public async Task Les_routes_du_voyageur_sont_fermees_aux_employes(string method, string url)
     {
-        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Employee(isOwner: true)));
-        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Backoffice(["support.conversations"])));
+        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Employee(isOwner: true).Token));
+    }
+
+    [Theory]
+    [MemberData(nameof(GuestRoutes))]
+    [MemberData(nameof(HotelRoutes))]
+    public async Task ATOO_et_les_autres_services_n_entrent_nulle_part(string method, string url)
+    {
+        // Refusés dès le jeton (401) : ils n'ont pas leur place dans ce service.
+        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(method, url, TestTokens.AtooAgent()));
+        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(method, url, TestTokens.Service("sejour-service")));
     }
 
     [Theory]
     [MemberData(nameof(HotelRoutes))]
-    public async Task Les_routes_de_l_hotel_sont_fermees_aux_voyageurs_a_ATOO_et_sans_permission(string method, string url)
+    public async Task Les_routes_de_l_hotel_sont_fermees_aux_voyageurs_et_sans_hotel_designe(string method, string url)
     {
         Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Client()));
-        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Backoffice(["stay.requests"])));
-        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Employee(permissions: ["calls.answer"])));
-        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Employee(hotelPublicId: null, isOwner: true)));
+        // Jeton d'employé valide, mais aucun hôtel dans l'en-tête : au nom de quel hôtel ?
+        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.Employee(isOwner: true).Token));
     }
 }

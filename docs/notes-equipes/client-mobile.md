@@ -31,16 +31,19 @@ temps réel et la rubrique « Message » changent.
    doit le traiter comme « pas encore d'avis ».
 5. **Nouveau champ** `delayMinutes` (délai annoncé par l'hôtel) : à afficher
    si vous le souhaitez (« dans 20 min »).
+6. **Jeton** : le jeton Keycloak de l'appli (realm `client`, application
+   `atoo-mobile`), dans `Authorization: Bearer …`. La connexion temps réel se
+   ferme quand il expire : se reconnecter avec le jeton rafraîchi
+   (`accessTokenFactory` de SignalR).
 
 ## Erreurs à traiter
 
 | `code` | Message à montrer |
 | --- | --- |
-| `STAY_NOT_IN_HOUSE` | le `title` de l'erreur (« Les services de l'hôtel s'ouvrent une fois votre arrivée enregistrée… ») |
-| `TOO_MANY_PENDING_REQUESTS` | le `title` (« patientez un instant ou appelez la réception ») |
+| `STAY_NOT_IN_HOUSE` | le message de l'erreur (« Les services de l'hôtel s'ouvrent une fois votre arrivée enregistrée… »). Aussi juste après l'arrivée, le temps que le message d'Hébergement soit traité : proposer de réessayer |
+| `TOO_MANY_PENDING_REQUESTS` | le message (« patientez un instant ou appelez la réception ») |
 | `REQUEST_STATUS_CONFLICT` | à l'annulation : « l'hôtel a déjà pris votre demande en charge », puis relire |
 | `STAY_NOT_STARTED` | sur l'écran d'avis, avant l'arrivée |
-| `RESERVATION_SERVICE_UNAVAILABLE` | « Service momentanément indisponible, réessayez » |
 
-Tous les `title` sont en français et peuvent être montrés tels quels.
+Tous les messages d'erreur (champ `message`) sont en français et peuvent être montrés tels quels.
 Afficher les textes (message, note de l'hôtel) **comme du texte**.

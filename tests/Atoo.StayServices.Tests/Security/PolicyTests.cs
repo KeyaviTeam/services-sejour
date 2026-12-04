@@ -1,80 +1,176 @@
-using System.Security.Claims;
-using Atoo.StayServices.Api.Security;
+using System.Net;
+using Atoo.StayServices.Tests.Endpoints;
 using Atoo.StayServices.Tests.Support;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Atoo.StayServices.Tests.Security;
 
 /// <summary>
-/// Le voyageur et l'hôtel ont chacun leur périmètre, étanche ; ATOO n'a
-/// aucun accès ici (ses agents n'ont aucune raison de lire les demandes).
+/// Les droits du personnel : le jeton dit QUI est l'employé, la copie locale
+/// des droits dit ce qu'il peut faire, et dans QUEL hôtel. Ces tests passent
+/// par une vraie route et une vraie base.
 /// </summary>
-public sealed class PolicyTests(StayServicesApiFactory factory) : IClassFixture<StayServicesApiFactory>
+[Collection(PostgresTestGroup.Name)]
+public sealed class PolicyTests(PostgresFixture database)
 {
-    private async Task<bool> Allows(string policy, params Claim[] claims)
+    private static readonly string HotelUrl = $"{StayScenario.Prefix}/hotel/requests";
+
+    private static async Task<HttpResponseMessage> Get(HttpClient client, string? hotel)
     {
-        var authorization = factory.Services.GetRequiredService<IAuthorizationService>();
-        var user = new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "test"));
-        return (await authorization.AuthorizeAsync(user, resource: null, policy)).Succeeded;
+        using var request = new HttpRequestMessage(HttpMethod.Get, HotelUrl);
+        if (hotel is not null)
+        {
+            request.Headers.Add("X-Establishment-Id", hotel);
+        }
+        return await client.SendAsync(request);
     }
 
-    private static Claim Type(string principalType) => new(AtooClaims.PrincipalType, principalType);
-
-    private static readonly Claim Hotel = new(AtooClaims.EstablishmentPublicId, TestTokens.HotelPublicId);
-
-    private static Claim Permission(string permission) => new(AtooClaims.Permissions, permission);
+    /// <summary>Un employé avec son seul jeton : l'hôtel et les droits sont posés par chaque test.</summary>
+    private static HttpClient Staff(StayApi api, Guid subject) =>
+        api.ClientFor(TestTokens.Employee(hotelPublicId: null, subject: subject.ToString()));
 
     [Fact]
-    public async Task Traiter_les_demandes_exige_un_hotel_ET_la_permission_stay_requests()
+    public async Task Avec_le_droit_sur_l_hotel_de_l_en_tete_l_employe_entre()
     {
-        Assert.True(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Employee), Hotel, Permission(AtooPermissions.StayRequests)));
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, ["stay.requests"]);
 
-        // Sans la permission (une femme de chambre qui ne fait que décrocher, par exemple).
-        Assert.False(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Employee), Hotel, Permission("calls.answer")));
+        Assert.Equal(HttpStatusCode.OK, (await Get(Staff(api, person), hotel.ToString())).StatusCode);
+    }
 
-        // Sans hôtel (compte tout juste inscrit) : au nom de quel hôtel ?
-        Assert.False(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Employee), Permission(AtooPermissions.StayRequests)));
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("7")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Sans_hotel_lisible_dans_l_en_tete_l_employe_est_refuse(string? header)
+    {
+        using var api = new StayApi(database);
+        var person = Guid.NewGuid();
+        await api.GrantAsync(Guid.NewGuid(), person, ["stay.requests"]);
+
+        var response = await Get(Staff(api, person), header);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("ESTABLISHMENT_REQUIRED", await response.ProblemCodeAsync());
+    }
+
+    [Fact]
+    public async Task L_hotel_ne_se_donne_pas_dans_l_URL_hors_du_temps_reel()
+    {
+        // Le paramètre d'URL n'est accepté que par le canal temps réel.
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, ["stay.requests"]);
+
+        var response = await Staff(api, person).GetAsync($"{HotelUrl}?establishmentId={hotel}");
+        Assert.Equal("ESTABLISHMENT_REQUIRED", await response.ProblemCodeAsync());
+    }
+
+    [Fact]
+    public async Task Un_employe_qui_met_l_hotel_d_un_autre_dans_l_en_tete_est_refuse()
+    {
+        using var api = new StayApi(database);
+        var (mine, theirs, person) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(mine, person, ["stay.requests"], isOwner: true);
+
+        var response = await Get(Staff(api, person), theirs.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("ESTABLISHMENT_ACCESS_DENIED", await response.ProblemCodeAsync());
+    }
+
+    [Fact]
+    public async Task Sans_droits_connus_pour_lui_l_employe_est_refuse()
+    {
+        // Le message de droits n'est pas (encore) arrivé : fermé par défaut.
+        using var api = new StayApi(database);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(Staff(api, Guid.NewGuid()), Guid.NewGuid().ToString())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Sans_la_permission_stay_requests_l_employe_est_refuse()
+    {
+        // Une femme de chambre qui ne fait que décrocher, par exemple.
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, ["calls.answer", "billing.collect"]);
+
+        var response = await Get(Staff(api, person), hotel.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("INSUFFICIENT_PERMISSION", await response.ProblemCodeAsync());
     }
 
     [Fact]
     public async Task Le_proprietaire_a_la_permission_sans_qu_elle_soit_ecrite()
     {
-        var owner = new Claim(AtooClaims.IsOwner, "true");
-        Assert.True(await Allows(AtooPolicies.StayRequests, Type(PrincipalTypes.Employee), Hotel, owner));
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, [], isOwner: true);
+
+        Assert.Equal(HttpStatusCode.OK, (await Get(Staff(api, person), hotel.ToString())).StatusCode);
     }
 
     [Fact]
-    public async Task Un_identifiant_d_hotel_qui_n_est_pas_un_UUID_est_refuse()
+    public async Task Un_acces_retire_ferme_la_porte_tout_de_suite()
     {
-        // Ancien identifiant numérique interne : jamais accepté comme hôtel.
-        Assert.False(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Employee), new Claim(AtooClaims.EstablishmentPublicId, "7"), Permission(AtooPermissions.StayRequests)));
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, ["stay.requests"], isOwner: true, revision: 1);
+        using var client = Staff(api, person);
+        Assert.Equal(HttpStatusCode.OK, (await Get(client, hotel.ToString())).StatusCode);
+
+        await api.GrantAsync(hotel, person, ["stay.requests"], isOwner: true, revoked: true, revision: 2);
+
+        // Même jeton, toujours valide : c'est la copie des droits qui décide.
+        var response = await Get(client, hotel.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("ESTABLISHMENT_ACCESS_DENIED", await response.ProblemCodeAsync());
     }
 
     [Fact]
-    public async Task Un_voyageur_n_entre_que_dans_le_perimetre_voyageur()
+    public async Task Un_ancien_message_arrive_en_retard_ne_rend_pas_des_droits_retires()
     {
-        Assert.True(await Allows(AtooPolicies.Client, Type(PrincipalTypes.Client)));
-        // Même avec des claims d'employé ajoutés à la main : c'est le type qui compte.
-        Assert.False(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Client), Hotel, Permission(AtooPermissions.StayRequests)));
+        using var api = new StayApi(database);
+        var (hotel, person) = (Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(hotel, person, ["stay.requests"], revoked: true, revision: 5);
+
+        // Révision 4, plus ancienne, qui donnait des droits : ignorée.
+        var applied = await api.GrantAsync(hotel, person, ["stay.requests"], isOwner: true, revision: 4);
+
+        Assert.False(applied);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(Staff(api, person), hotel.ToString())).StatusCode);
     }
 
     [Fact]
-    public async Task Un_employe_n_entre_pas_dans_le_perimetre_voyageur()
+    public async Task Les_droits_d_un_hotel_ne_valent_pas_pour_un_autre()
     {
-        Assert.False(await Allows(AtooPolicies.Client, Type(PrincipalTypes.Employee), Hotel));
+        // Même personne, deux hôtels : réception dans l'un, rien d'utile ici dans l'autre.
+        using var api = new StayApi(database);
+        var (first, second, person) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await api.GrantAsync(first, person, ["stay.requests"]);
+        await api.GrantAsync(second, person, ["rooms.view"]);
+        using var client = Staff(api, person);
+
+        Assert.Equal(HttpStatusCode.OK, (await Get(client, first.ToString())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(client, second.ToString())).StatusCode);
     }
 
     [Fact]
-    public async Task Un_agent_ATOO_n_a_acces_a_rien_ici()
+    public async Task Un_voyageur_n_entre_pas_chez_l_hotel_meme_avec_l_en_tete()
     {
-        Assert.False(await Allows(AtooPolicies.StayRequests,
-            Type(PrincipalTypes.Backoffice), Hotel, Permission(AtooPermissions.StayRequests)));
-        Assert.False(await Allows(AtooPolicies.Client, Type(PrincipalTypes.Backoffice)));
+        using var api = new StayApi(database);
+        using var guest = api.ClientFor(TestTokens.Client());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(guest, TestTokens.HotelPublicId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Un_message_de_droits_incoherent_est_refuse_net()
+    {
+        using var api = new StayApi(database);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => api.GrantAsync(Guid.Empty, Guid.NewGuid(), ["stay.requests"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => api.GrantAsync(Guid.NewGuid(), Guid.NewGuid(), ["stay.requests"], revision: -1));
+        await Assert.ThrowsAsync<ArgumentException>(() => api.GrantAsync(Guid.NewGuid(), Guid.NewGuid(), [new string('x', 101)]));
     }
 }

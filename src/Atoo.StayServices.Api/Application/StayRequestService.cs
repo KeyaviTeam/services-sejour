@@ -19,15 +19,15 @@ namespace Atoo.StayServices.Api.Application;
 /// demande d'un autre est « introuvable », jamais « interdite ».
 /// </para>
 /// <para>
-/// <b>Le service Réservation n'est appelé qu'à la création.</b> C'est là
-/// qu'il faut savoir si la réservation est bien au voyageur et s'il est
-/// installé. Ensuite, la demande porte l'hôtel et le voyageur : lister,
-/// annuler ou traiter marche même si le service Réservation est en panne.
+/// <b>Le séjour est lu à la création</b>, dans la copie locale tenue par les
+/// messages d'Hébergement (<see cref="StayDirectory"/>) : c'est là qu'il faut
+/// savoir si la réservation est bien au voyageur et s'il est installé.
+/// Aucun appel à un autre service.
 /// </para>
 /// </remarks>
 public sealed partial class StayRequestService(
     StayServicesDbContext db,
-    IStayDirectory stays,
+    StayDirectory stays,
     IRequestNotifier notifier,
     TimeProvider clock,
     StayServicesMetrics metrics,
@@ -56,14 +56,14 @@ public sealed partial class StayRequestService(
         return [.. requests.Select(GuestRequestView.Of)];
     }
 
-    public async Task<GuestRequestView> SubmitAsync(Guid guestId, string reference, string guestToken, SubmitRequestBody body, CancellationToken ct)
+    public async Task<GuestRequestView> SubmitAsync(Guid guestId, string reference, SubmitRequestBody body, CancellationToken ct)
     {
-        // Saisie vérifiée AVANT d'interroger un autre service : une requête
-        // mal formée ne coûte pas un appel réseau.
         var category = RequestRules.ParseCategory(body.Category);
 
-        var stay = await stays.FindForGuestAsync(reference, guestToken, ct)
-            ?? throw new RuleException(RuleCode.StayNotFound, "Réservation introuvable.");
+        // Séjour inconnu (pas encore arrivé) ou à quelqu'un d'autre : même
+        // réponse que « pas encore arrivé ». Le voyageur comprend, le curieux
+        // n'apprend rien.
+        var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse();
 
         var request = ServiceRequest.Submit(stay, guestId, category, body.Message, clock.GetUtcNow());
 

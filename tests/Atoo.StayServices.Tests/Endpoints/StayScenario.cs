@@ -7,8 +7,9 @@ namespace Atoo.StayServices.Tests.Endpoints;
 
 /// <summary>
 /// Un séjour prêt à l'emploi : un hôtel, un voyageur installé, ses jetons et
-/// ceux de la réception. Chaque scénario a ses propres identifiants : les
-/// tests partagent la base sans se gêner.
+/// ceux de la réception. L'arrivée et le départ passent par les VRAIS
+/// messages d'Hébergement, traités comme s'ils venaient de RabbitMQ. Chaque
+/// scénario a ses propres identifiants : les tests partagent la base sans se gêner.
 /// </summary>
 public sealed class StayScenario
 {
@@ -18,10 +19,27 @@ public sealed class StayScenario
     {
         Api = api;
         Reference = $"ATOO-{Guid.NewGuid():N}"[..20].ToUpperInvariant();
-        api.Stays.Add(GuestId, new StayContext(Reference, HotelId, "Awa Traoré", "204", presence));
+        if (presence != StayPresence.NotArrived)
+        {
+            ArriveAsync().GetAwaiter().GetResult();
+        }
+        if (presence == StayPresence.Departed)
+        {
+            DepartAsync().GetAwaiter().GetResult();
+        }
         Guest = api.ClientFor(TestTokens.Client(GuestId.ToString()));
         Reception = api.ClientFor(TestTokens.Employee(HotelId.ToString(), subject: EmployeeId.ToString()));
     }
+
+    public Guid ReservationId { get; } = Guid.NewGuid();
+
+    /// <summary>La réception enregistre l'arrivée (message <c>stay.checked_in</c>, avec le nom du voyageur).</summary>
+    public Task ArriveAsync() =>
+        Api.PublishAsync("stay.checked_in", TestMessages.CheckedIn(ReservationId, Reference, HotelId, GuestId, guestName: "Awa Traoré"));
+
+    /// <summary>La réception enregistre le départ (message <c>stay.checked_out</c>).</summary>
+    public Task DepartAsync() =>
+        Api.PublishAsync("stay.checked_out", TestMessages.CheckedOut(ReservationId, Reference, HotelId, GuestId));
 
     public StayApi Api { get; }
     public Guid HotelId { get; } = Guid.NewGuid();

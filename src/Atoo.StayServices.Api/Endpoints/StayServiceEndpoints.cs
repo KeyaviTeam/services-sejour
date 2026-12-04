@@ -7,7 +7,9 @@ namespace Atoo.StayServices.Api.Endpoints;
 /// <summary>
 /// Routes HTTP du service (docs/contrat-services-sejour.md). QUI agit est lu
 /// dans le jeton, jamais dans l'URL ou le corps : un voyageur ne peut pas se
-/// faire passer pour un autre, un employé ne peut pas viser un autre hôtel.
+/// faire passer pour un autre. L'hôtel d'un employé vient de l'en-tête
+/// <c>X-Establishment-Id</c>, lu seulement APRÈS la vérification de ses droits
+/// sur cet hôtel (<see cref="CallerIdentity.RequireHotelId"/>).
 /// </summary>
 public static class StayServiceEndpoints
 {
@@ -29,7 +31,7 @@ public static class StayServiceEndpoints
             string reference, SubmitRequestBody? body, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
         {
             var created = await requests.SubmitAsync(
-                CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), await RequestGuards.GuestTokenAsync(http),
+                CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference),
                 body ?? throw new RuleException(RuleCode.InvalidRequest, "Demande requise."), ct);
             return Results.Created($"{http.Request.Path}/{created.PublicId}", created);
         });
@@ -44,42 +46,42 @@ public static class StayServiceEndpoints
                 ? Results.Ok(found)
                 : Results.NoContent());
 
-        stay.MapPut("/feedback", async (
-            string reference, RateStayBody? body, ClaimsPrincipal user, HttpContext http, FeedbackService feedback, CancellationToken ct) =>
-            await feedback.RateAsync(
-                CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), await RequestGuards.GuestTokenAsync(http),
+        stay.MapPut("/feedback", (
+            string reference, RateStayBody? body, ClaimsPrincipal user, FeedbackService feedback, CancellationToken ct) =>
+            feedback.RateAsync(
+                CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference),
                 body ?? throw new RuleException(RuleCode.InvalidRequest, "Avis requis."), ct));
     }
 
     private static void MapHotelRoutes(RouteGroupBuilder hotel)
     {
-        hotel.MapGet("/requests", (ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.ListForHotelAsync(CallerIdentity.RequireHotelId(user), ct));
+        hotel.MapGet("/requests", (HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.ListForHotelAsync(CallerIdentity.RequireHotelId(http), ct));
 
-        hotel.MapGet("/reservations/{reference}", (string reference, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.FileAsync(CallerIdentity.RequireHotelId(user), RequestGuards.ValidReference(reference), ct));
+        hotel.MapGet("/reservations/{reference}", (string reference, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.FileAsync(CallerIdentity.RequireHotelId(http), RequestGuards.ValidReference(reference), ct));
 
         hotel.MapPost("/requests/{requestId:guid}/accept", (
-            Guid requestId, AcceptRequestBody? body, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.AcceptAsync(CallerIdentity.RequireHotelId(user), CallerIdentity.RequireSubjectId(user), requestId,
+            Guid requestId, AcceptRequestBody? body, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.AcceptAsync(CallerIdentity.RequireHotelId(http), CallerIdentity.RequireSubjectId(user), requestId,
                 body ?? new AcceptRequestBody(null, null, null, null), ct));
 
         hotel.MapPost("/requests/{requestId:guid}/start", (
-            Guid requestId, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.StartAsync(CallerIdentity.RequireHotelId(user), CallerIdentity.RequireSubjectId(user), requestId, ct));
+            Guid requestId, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.StartAsync(CallerIdentity.RequireHotelId(http), CallerIdentity.RequireSubjectId(user), requestId, ct));
 
         hotel.MapPost("/requests/{requestId:guid}/done", (
-            Guid requestId, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.CompleteAsync(CallerIdentity.RequireHotelId(user), CallerIdentity.RequireSubjectId(user), requestId, ct));
+            Guid requestId, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.CompleteAsync(CallerIdentity.RequireHotelId(http), CallerIdentity.RequireSubjectId(user), requestId, ct));
 
         hotel.MapPost("/requests/{requestId:guid}/decline", (
-            Guid requestId, DeclineRequestBody? body, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.DeclineAsync(CallerIdentity.RequireHotelId(user), CallerIdentity.RequireSubjectId(user), requestId,
+            Guid requestId, DeclineRequestBody? body, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.DeclineAsync(CallerIdentity.RequireHotelId(http), CallerIdentity.RequireSubjectId(user), requestId,
                 body ?? new DeclineRequestBody(null), ct));
 
         hotel.MapPatch("/requests/{requestId:guid}", (
-            Guid requestId, AssignRequestBody? body, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
-            requests.AssignAsync(CallerIdentity.RequireHotelId(user), requestId,
+            Guid requestId, AssignRequestBody? body, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+            requests.AssignAsync(CallerIdentity.RequireHotelId(http), requestId,
                 body ?? throw new RuleException(RuleCode.InvalidRequest, "Responsable requis (null pour personne)."), ct));
     }
 }

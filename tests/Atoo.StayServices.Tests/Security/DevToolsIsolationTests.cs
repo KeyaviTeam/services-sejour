@@ -1,7 +1,7 @@
 namespace Atoo.StayServices.Tests.Security;
 
 /// <summary>
-/// Les outils de développement (faux service Réservation, jetons de test)
+/// Les outils de développement (secrets locaux, droits et jetons de test)
 /// savent fabriquer des jetons : ils ne doivent JAMAIS arriver en production.
 /// Ces tests échouent si quelqu'un les y fait entrer par mégarde.
 /// </summary>

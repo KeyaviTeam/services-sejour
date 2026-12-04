@@ -28,6 +28,10 @@ public sealed class StayFeedback
     /// <summary>Version de ligne (xmin) : deux envois simultanés ne s'écrasent pas.</summary>
     public uint Version { get; private set; }
 
+    /// <summary>Refus avant l'arrivée (ou quand le séjour n'est pas celui du voyageur).</summary>
+    public static RuleException NotStarted() => new(RuleCode.StayNotStarted,
+        "Vous pourrez donner votre avis une fois arrivé à l'établissement.");
+
     /// <summary>Premier avis sur ce séjour.</summary>
     public static StayFeedback Create(StayContext stay, Guid guestId, int rating, string? comment, DateTimeOffset now)
     {
@@ -51,8 +55,7 @@ public sealed class StayFeedback
     {
         if (stay.Presence == StayPresence.NotArrived)
         {
-            throw new RuleException(RuleCode.StayNotStarted,
-                "Vous pourrez donner votre avis une fois arrivé à l'établissement.");
+            throw NotStarted();
         }
         if (rating is < MinRating or > MaxRating)
         {
