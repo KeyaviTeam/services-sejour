@@ -9,8 +9,9 @@ Chaque réponse porte l'en-tête `X-Trace-Id`.
 Jetons : Keycloak, `Authorization: Bearer …`. Voyageur : realm `client`,
 application `atoo-mobile`, rôle `client`. Employé : realm `business`,
 application `atoo-business`, rôle `hotel-staff`, et l'hôtel pour lequel il
-agit dans l'en-tête `X-Establishment-Id`. Tout autre jeton (agent ATOO,
-compte de service) : 401.
+agit dans l'en-tête `X-Establishment-Id`. Équipe ATOO : realm `business`,
+application `atoo-backoffice`, rôle `atoo-admin` — **seulement** la carte de
+départ (section 6) ; ailleurs 403. Tout autre jeton (compte de service) : 401.
 
 ## 1. Une demande
 
@@ -104,6 +105,85 @@ hôtel : `REQUEST_NOT_FOUND` (404).
 Limites : `note` 255 caractères et `assignee` 100 (coupés au-delà),
 `delayMinutes` de 0 à 1440, `amount` entier de 0 à 10 000 000.
 
+## 3 bis. Carte des services
+
+### Une commande sur la carte
+
+Le voyageur commande sur la carte de l'hôtel au lieu d'écrire un texte. La
+demande garde alors `origin: "MENU"` et ses lignes, **au prix du moment de la
+commande** (changer la carte ensuite ne les touche pas) :
+
+```json
+{
+  "origin": "MENU",
+  "lines": [{ "menuItemId": "…", "name": "Petit-déjeuner continental", "unitPrice": 5000, "quantity": 2, "total": 10000 }],
+  "guestNote": "Vers 8 h, café sans sucre",
+  "requestedFor": null,
+  "message": "Petit-déjeuner continental ×2",
+  "amount": 10000,
+  "awaitingGuestApproval": false,
+  "billed": false
+}
+```
+
+`unitPrice` : `0` si offert, `null` si « sur demande ». `message` reste rempli
+(résumé) pour les applications qui ne lisent pas les lignes. Vue hôtel : en
+plus `billingStatus` (`NONE`, `PENDING`, `BILLED`, `FOLIO_CLOSED`,
+`NOT_BILLED`) ; vue voyageur : `billed` (vrai quand le montant est sur la
+facture).
+
+**Rien sur la facture sans l'accord du voyageur.** Un montant vient soit de
+la carte (vu avant de commander ; la réception ne le change pas :
+`PRICE_FIXED_BY_MENU`), soit de l'hôtel en acceptant (demande libre ou service
+« sur demande ») : la demande passe alors à `awaitingGuestApproval: true`, et
+ni `start` ni `done` ne passent (`AWAITING_GUEST_APPROVAL`) avant que le
+voyageur confirme (`approve`) ou annule (`cancel`, permis dans ce cas).
+Un montant à 0 vaut « rien à payer ».
+
+**Facture du séjour.** À `done`, une demande avec un montant > 0 part à la
+facturation (route interne `charges`, compte de service `sejour-service`,
+`sourceId` = identifiant de la demande : sûr à répéter), en arrière-plan,
+réessayée de 30 s à 1 h jusqu'à réussir. `FOLIO_CLOSED` : séjour déjà facturé,
+la réception ajoute le montant à la main ; `STAY_CANCELLED` : abandonné.
+
+**Notifications.** À chaque étape (acceptée, prix annoncé, en cours, faite,
+refusée), une commande `notification.send` (PUSH, modèle `free`) est écrite
+dans la même transaction (outbox) puis publiée sur `atoo.commands`.
+
+### Routes du voyageur
+
+| Méthode et chemin | Rôle | Réponse |
+| --- | --- | --- |
+| `GET /client/stays/{reference}/menu` | La carte de son hôtel, services visibles seulement, par rubrique | 200 `[{section, category, items:[{id, name, description, priceKind, price, delayMinutes, onBooking, availableFrom, availableTo, availableNow, maxQuantity}]}]` |
+| `POST /client/stays/{reference}/orders` `{items:[{menuItemId, quantity}], note?, requestedFor?, expectedTotal}` | Commander | 201, la demande |
+| `POST /client/stays/{reference}/requests/{id}/approve` | Accepter le prix annoncé par l'hôtel | 200, la demande |
+
+Règles d'une commande : 1 à 20 services, chacun une fois, quantité de 1 à son
+maximum, **une seule rubrique** (l'appli envoie une commande par rubrique),
+services visibles et commandables à cette heure (heure de l'hôtel = GMT).
+**Jamais de prix dans le corps** : il est lu dans la carte. `expectedTotal` :
+le total montré (`null` si un service est sur demande) ; différent de la carte
+à jour → `MENU_CHANGED`. Un service « sur réservation » exige `requestedFor`,
+au moins 15 minutes et au plus 30 jours à l'avance. Mêmes règles de séjour et
+de limite de demandes en attente que `POST /requests`.
+
+### Routes de l'hôtel
+
+| Méthode et chemin | Permission | Rôle |
+| --- | --- | --- |
+| `GET /hotel/menu` | `tarifs.view` | Toute la carte (avec `price`, `suggestedPrice`, `visible`, `fromTemplate`) ; la première fois, copie la carte de départ |
+| `POST /hotel/menu/items` | `tarifs.update` | Ajouter un service (201) |
+| `PUT /hotel/menu/items/{id}` | `tarifs.update` | Changer un service |
+| `DELETE /hotel/menu/items/{id}` | `tarifs.update` | Retirer (204) ; les demandes passées gardent leurs lignes |
+| `PUT /hotel/menu/order` `{ids}` | `tarifs.update` | Ranger (chaque service une fois) |
+
+Corps d'un service : `{section, category, name, description?, priceKind
+(FIXED|FREE|ON_REQUEST), price?, delayMinutes?, onBooking?, availableFrom?,
+availableTo? (HH:mm), maxQuantity? (1–20, 10 par défaut), team?, offered?}`.
+Un service à prix fixe sans `price` reste caché (copie de la carte de départ :
+le prix conseillé est montré à l'hôtel dans `suggestedPrice`). Limites :
+rubrique 40, nom 60, précision 120, équipe 60 caractères ; 200 services.
+
 ## 4. Temps réel
 
 SignalR sur `/hubs/stay-services`. Jeton dans l'en-tête, ou en
@@ -120,7 +200,8 @@ Un seul événement, `ServiceRequestUpdated` :
 ```
 
 `change` : `CREATED`, `ACCEPTED`, `STARTED`, `DONE`, `DECLINED`, `CANCELLED`,
-`ASSIGNED`.
+`ASSIGNED`, `APPROVED` (prix confirmé par le voyageur), `BILLED` (montant passé
+ou refusé par la facturation).
 
 | Qui | Reçoit |
 | --- | --- |
@@ -148,6 +229,16 @@ applications relisent l'état par l'API.
 | `STAY_NOT_IN_HOUSE` | 409 | Demande avant l'arrivée ou après le départ (ou séjour d'un autre) |
 | `STAY_NOT_STARTED` | 409 | Avis avant l'arrivée (ou séjour d'un autre) |
 | `REQUEST_STATUS_CONFLICT` | 409 | Action impossible dans l'état actuel (déjà acceptée par un collègue, déjà annulée…) |
+| `INVALID_MENU_ITEM` | 400 | Service de la carte mal rempli (nom, rubrique, horaires, ordre) |
+| `INVALID_ORDER` | 400 | Commande vide, doublon, quantité hors limites, rubriques mêlées |
+| `INVALID_BOOKING_TIME` | 400 | Heure de réservation absente, trop proche ou trop lointaine |
+| `MENU_ITEM_NOT_FOUND` | 404 | Service inconnu de cette carte (ou d'un autre hôtel) |
+| `MENU_FULL` | 409 | 200 services déjà sur la carte |
+| `ITEM_UNAVAILABLE` | 409 | Service plus proposé, d'un autre hôtel, ou hors de ses horaires |
+| `MENU_CHANGED` | 409 | Le total a changé depuis l'ouverture de la carte |
+| `PRICE_FIXED_BY_MENU` | 409 | La réception tente de changer un prix de la carte |
+| `AWAITING_GUEST_APPROVAL` | 409 | Le voyageur n'a pas encore confirmé le prix annoncé |
+| `NOTHING_TO_APPROVE` | 409 | Aucun prix n'attend l'accord du voyageur |
 | `TOO_MANY_PENDING_REQUESTS` | 429 | 5 demandes déjà en attente |
 | `API_RATE_LIMIT_EXCEEDED` | 429 | Limite générale de requêtes (avec `Retry-After`) |
 
@@ -157,3 +248,21 @@ de l'hôtel ou un employé sur une route du voyageur) et les trois 403 de la
 section 3.
 
 Le `message` de l'erreur est en français et peut être montré tel quel.
+
+## 6. Carte de départ (back-office ATOO)
+
+Jeton de l'équipe ATOO (application `atoo-backoffice`, rôle `atoo-admin`) et
+permission `platform.settings.manage`, lue dans la copie locale des droits
+(message `backoffice.access.updated`, file `sejour.catalogue-events`). Sans
+ligne de droits, droits retirés ou permission absente : 403.
+
+| Méthode et chemin | Rôle |
+| --- | --- |
+| `GET /backoffice/menu-template` | La carte de départ |
+| `POST /backoffice/menu-template/items` | Ajouter (même corps que l'hôtel ; `price` = prix conseillé, `offered` = activé d'office) |
+| `PUT /backoffice/menu-template/items/{id}` | Changer |
+| `DELETE /backoffice/menu-template/items/{id}` | Retirer (204) |
+| `PUT /backoffice/menu-template/order` `{ids}` | Ranger |
+
+Elle est copiée chez un hôtel **une seule fois**, à la première ouverture de
+sa carte ; la changer ensuite ne touche pas les cartes déjà copiées.

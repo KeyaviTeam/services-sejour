@@ -14,6 +14,12 @@ public enum RequestChange
     Declined,
     Cancelled,
     Assigned,
+
+    /// <summary>Le voyageur a confirmé le prix annoncé par l'hôtel.</summary>
+    Approved,
+
+    /// <summary>Le montant est passé (ou n'a pas pu passer) sur la facture du séjour.</summary>
+    Billed,
 }
 
 /// <summary>Nom de l'événement, tel que les applications l'écoutent.</summary>
@@ -43,7 +49,7 @@ public sealed class SignalRRequestNotifier(IHubContext<StayServicesHub> hub) : I
     public Task NotifyAsync(ServiceRequest request, RequestChange change)
     {
         // Un simple changement de responsable n'intéresse pas le voyageur.
-        var toGuest = change == RequestChange.Assigned
+        var toGuest = change is RequestChange.Assigned
             ? Task.CompletedTask
             : hub.Clients.Group(HubGroups.Guest(request.GuestId))
                 .SendAsync(RequestEvents.Updated, new GuestRequestEvent(change, GuestRequestView.Of(request)));

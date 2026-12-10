@@ -40,13 +40,16 @@ public sealed class KeycloakOptions
     /// <summary>Applications dont un jeton de voyageur est accepté.</summary>
     public string[] GuestApplications { get; set; } = ["atoo-mobile"];
 
+    /// <summary>Applications du back-office ATOO (rôle <c>atoo-admin</c>).</summary>
+    public string[] BackofficeApplications { get; set; } = ["atoo-backoffice"];
+
     internal bool IsValid() =>
         IsRealmUrl(BusinessIssuer)
         && IsRealmUrl(ClientIssuer)
         && !string.Equals(BusinessIssuer, ClientIssuer, StringComparison.Ordinal)
         && StaffApplications.Length > 0
         && GuestApplications.Length > 0
-        && StaffApplications.Concat(GuestApplications).All(name => !string.IsNullOrWhiteSpace(name));
+        && StaffApplications.Concat(GuestApplications).Concat(BackofficeApplications).All(name => !string.IsNullOrWhiteSpace(name));
 
     // En HTTP, les clés du realm pourraient être remplacées en chemin : seul
     // le développement local (RequireHttpsMetadata = false) l'accepte. Vérifié

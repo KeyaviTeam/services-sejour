@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Atoo.StayServices.Api.Application;
+using Atoo.StayServices.Api.Billing;
 using Atoo.StayServices.Api.Messaging;
 using Atoo.StayServices.Api.Realtime;
 using Atoo.StayServices.Api.Security;
@@ -31,6 +32,21 @@ public static class SharedSetup
         services.AddHostedService<RabbitMqConsumer>();
         services.AddScoped<MessageProcessor>();
         services.AddScoped<StaffAccessService>();
+        services.AddScoped<BackofficeAccessService>();
+        services.AddScoped<MenuService>();
+
+        // Notifications au voyageur (outbox → notification.send) et montants
+        // livrés envoyés à la facturation.
+        services.AddHostedService<OutboxPublisher>();
+        services.AddScoped<OutboxDispatcher>();
+        services.AddOptions<BillingOptions>().Bind(configuration.GetSection(BillingOptions.SectionName));
+        services.AddOptions<ServiceAccountOptions>().Bind(configuration.GetSection(ServiceAccountOptions.SectionName));
+        services.AddHttpClient(ServiceAccountTokens.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(10));
+        services.AddHttpClient(HttpBillingClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<ServiceAccountTokens>();
+        services.AddSingleton<IBillingClient, HttpBillingClient>();
+        services.AddScoped<BillingSender>();
+        services.AddHostedService<BillingDispatcher>();
         services.AddScoped<StayEventService>();
         services.AddScoped<StayDirectory>();
         services.AddHttpContextAccessor();

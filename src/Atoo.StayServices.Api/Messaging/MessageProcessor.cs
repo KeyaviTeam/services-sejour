@@ -34,12 +34,13 @@ public enum MessageOutcome
 /// passagère, remise en file.
 /// </para>
 /// </remarks>
-public sealed class MessageProcessor(StayServicesDbContext db, StaffAccessService staff, StayEventService stays)
+public sealed class MessageProcessor(StayServicesDbContext db, StaffAccessService staff, BackofficeAccessService backoffice, StayEventService stays)
 {
     /// <summary>Les types traités, leur version, et ce qu'on en fait.</summary>
     private Dictionary<string, (int Version, Func<MessageEnvelope, CancellationToken, Task> Handle)> Handlers => new(StringComparer.Ordinal)
     {
         ["staff.access.updated"] = (1, (m, ct) => Checked(() => staff.ApplyAsync(MessageData.Read<StaffAccessUpdatedV1>(m).ToFact(), ct))),
+        ["backoffice.access.updated"] = (1, (m, ct) => Checked(() => backoffice.ApplyAsync(MessageData.Read<BackofficeAccessUpdatedV1>(m).ToFact(), ct))),
         ["stay.checked_in"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayCheckedInV1>(m).ToFact(m), ct))),
         ["stay.checked_out"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayCheckedOutV1>(m).ToFact(), ct))),
     };

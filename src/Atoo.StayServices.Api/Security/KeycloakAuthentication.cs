@@ -66,6 +66,7 @@ public static class KeycloakAuthentication
             .Configure<IOptions<KeycloakOptions>>((bearer, keycloak) => ConfigureBearer(bearer, keycloak.Value, ClientScheme));
 
         services.AddScoped<IAuthorizationHandler, StaffPermissionHandler>();
+        services.AddScoped<IAuthorizationHandler, BackofficePermissionHandler>();
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(AtooPolicies.Client, p => p.RequireClaim(AtooClaims.Kind, CallerKinds.Guest))
@@ -74,7 +75,16 @@ public static class KeycloakAuthentication
                 .AddRequirements(new StaffPermissionRequirement(AtooPermissions.StayRequests)))
             .AddPolicy(AtooPolicies.Realtime, p => p
                 .RequireClaim(AtooClaims.Kind, CallerKinds.Guest, CallerKinds.Staff)
-                .AddRequirements(new StaffPermissionRequirement(AtooPermissions.StayRequests, GuestsToo: true)));
+                .AddRequirements(new StaffPermissionRequirement(AtooPermissions.StayRequests, GuestsToo: true)))
+            .AddPolicy(AtooPolicies.MenuRead, p => p
+                .RequireClaim(AtooClaims.Kind, CallerKinds.Staff)
+                .AddRequirements(new StaffPermissionRequirement(AtooPermissions.TarifsView)))
+            .AddPolicy(AtooPolicies.MenuWrite, p => p
+                .RequireClaim(AtooClaims.Kind, CallerKinds.Staff)
+                .AddRequirements(new StaffPermissionRequirement(AtooPermissions.TarifsUpdate)))
+            .AddPolicy(AtooPolicies.MenuTemplate, p => p
+                .RequireClaim(AtooClaims.Kind, CallerKinds.Backoffice)
+                .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformSettings)));
 
         return services;
     }
@@ -258,7 +268,15 @@ public static class KeycloakAuthentication
             return null;
         }
 
-        // Back-office (atoo-admin), compte de service, appli non listée : rien ici.
+        // Back-office : seulement la carte de départ, et seulement avec ses
+        // droits recopiés (BackofficePermissionHandler).
+        if (options.BackofficeApplications.Contains(application, StringComparer.Ordinal) && roles.Contains(KeycloakRoles.AtooAdmin))
+        {
+            identity.AddClaim(new Claim(AtooClaims.Kind, CallerKinds.Backoffice));
+            return null;
+        }
+
+        // Compte de service, appli non listée : rien ici.
         return "Application ou rôle non admis ici.";
     }
 

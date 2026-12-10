@@ -169,9 +169,17 @@ public sealed class AuthenticationTests(StayServicesApiFactory factory) : IClass
     // ------------------------------------------------------------ Bien signé, mais pas sa place ici
 
     [Fact]
-    public async Task Un_agent_ATOO_du_back_office_n_entre_pas()
+    public async Task Un_agent_ATOO_du_back_office_est_reconnu_comme_tel()
     {
-        Assert.Equal(HttpStatusCode.Unauthorized, (await GetSession(TestTokens.AtooAgent())).StatusCode);
+        // Reconnu (carte de départ seulement) : chaque route le refuse ensuite par 403 (voir AccessTests).
+        Assert.Equal(HttpStatusCode.OK, (await GetSession(TestTokens.AtooAgent())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Le_role_atoo_admin_ne_vaut_que_depuis_l_appli_du_back_office()
+    {
+        var fromBusiness = TestTokens.Sign(TestTokens.StaffClaims(Guid.NewGuid().ToString(), application: "atoo-business", role: "atoo-admin"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetSession(fromBusiness)).StatusCode);
     }
 
     [Theory]
@@ -264,7 +272,7 @@ public sealed class AuthenticationTests(StayServicesApiFactory factory) : IClass
     {
         using var collector = TestMetrics.Collect(factory.Services, "atoo.stay_services.tokens.rejected");
 
-        await GetSession(TestTokens.AtooAgent());
+        await GetSession(TestTokens.Service("sejour-service"));
 
         Assert.Equal(1, collector.GetMeasurementSnapshot().Sum(m => m.Value));
     }

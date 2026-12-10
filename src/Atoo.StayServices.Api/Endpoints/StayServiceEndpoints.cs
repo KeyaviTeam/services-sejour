@@ -19,6 +19,8 @@ public static class StayServiceEndpoints
     {
         MapGuestRoutes(routes.MapGroup($"{Prefix}/client/stays/{{reference}}").RequireAuthorization(AtooPolicies.Client));
         MapHotelRoutes(routes.MapGroup($"{Prefix}/hotel").RequireAuthorization(AtooPolicies.StayRequests));
+        MapHotelMenuRoutes(routes.MapGroup($"{Prefix}/hotel/menu"));
+        MapTemplateRoutes(routes.MapGroup($"{Prefix}/backoffice/menu-template").RequireAuthorization(AtooPolicies.MenuTemplate));
         return routes;
     }
 
@@ -36,6 +38,22 @@ public static class StayServiceEndpoints
             return Results.Created($"{http.Request.Path}/{created.PublicId}", created);
         });
 
+        stay.MapGet("/menu", (string reference, ClaimsPrincipal user, MenuService menu, CancellationToken ct) =>
+            menu.GuestMenuAsync(CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), ct));
+
+        stay.MapPost("/orders", async (
+            string reference, OrderBody? body, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+        {
+            var created = await requests.OrderAsync(
+                CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference),
+                body ?? throw new RuleException(RuleCode.InvalidOrder, "Commande requise."), ct);
+            return Results.Created($"{Prefix}/client/stays/{reference}/requests/{created.PublicId}", created);
+        });
+
+        stay.MapPost("/requests/{requestId:guid}/approve", (
+            string reference, Guid requestId, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
+            requests.ApproveAsync(CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), requestId, ct));
+
         stay.MapPost("/requests/{requestId:guid}/cancel", (
             string reference, Guid requestId, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
             requests.CancelAsync(CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), requestId, ct));
@@ -51,6 +69,54 @@ public static class StayServiceEndpoints
             feedback.RateAsync(
                 CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference),
                 body ?? throw new RuleException(RuleCode.InvalidRequest, "Avis requis."), ct));
+    }
+
+    /// <summary>La carte de l'hôtel : lire avec <c>tarifs.view</c>, changer avec <c>tarifs.update</c>.</summary>
+    private static void MapHotelMenuRoutes(RouteGroupBuilder menu)
+    {
+        menu.MapGet("", (HttpContext http, MenuService service, CancellationToken ct) =>
+            service.HotelMenuAsync(CallerIdentity.RequireHotelId(http), ct)).RequireAuthorization(AtooPolicies.MenuRead);
+
+        menu.MapPost("/items", async (MenuItemBody? body, HttpContext http, MenuService service, CancellationToken ct) =>
+        {
+            var created = await service.CreateAsync(CallerIdentity.RequireHotelId(http), body!, ct);
+            return Results.Created($"{Prefix}/hotel/menu/items/{created.Id}", created);
+        }).RequireAuthorization(AtooPolicies.MenuWrite);
+
+        menu.MapPut("/items/{itemId:guid}", (Guid itemId, MenuItemBody? body, HttpContext http, MenuService service, CancellationToken ct) =>
+            service.UpdateAsync(CallerIdentity.RequireHotelId(http), itemId, body!, ct)).RequireAuthorization(AtooPolicies.MenuWrite);
+
+        menu.MapDelete("/items/{itemId:guid}", async (Guid itemId, HttpContext http, MenuService service, CancellationToken ct) =>
+        {
+            await service.DeleteAsync(CallerIdentity.RequireHotelId(http), itemId, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(AtooPolicies.MenuWrite);
+
+        menu.MapPut("/order", (ReorderBody? body, HttpContext http, MenuService service, CancellationToken ct) =>
+            service.ReorderAsync(CallerIdentity.RequireHotelId(http), body!, ct)).RequireAuthorization(AtooPolicies.MenuWrite);
+    }
+
+    /// <summary>La carte de départ, tenue par l'équipe ATOO (<c>platform.settings.manage</c>).</summary>
+    private static void MapTemplateRoutes(RouteGroupBuilder template)
+    {
+        template.MapGet("", (MenuService service, CancellationToken ct) => service.TemplateAsync(ct));
+
+        template.MapPost("/items", async (MenuItemBody? body, MenuService service, CancellationToken ct) =>
+        {
+            var created = await service.CreateTemplateItemAsync(body!, ct);
+            return Results.Created($"{Prefix}/backoffice/menu-template/items/{created.Id}", created);
+        });
+
+        template.MapPut("/items/{itemId:guid}", (Guid itemId, MenuItemBody? body, MenuService service, CancellationToken ct) =>
+            service.UpdateTemplateItemAsync(itemId, body!, ct));
+
+        template.MapDelete("/items/{itemId:guid}", async (Guid itemId, MenuService service, CancellationToken ct) =>
+        {
+            await service.DeleteTemplateItemAsync(itemId, ct);
+            return Results.NoContent();
+        });
+
+        template.MapPut("/order", (ReorderBody? body, MenuService service, CancellationToken ct) => service.ReorderTemplateAsync(body!, ct));
     }
 
     private static void MapHotelRoutes(RouteGroupBuilder hotel)

@@ -113,6 +113,11 @@ public sealed class ServiceRequestTests
         Assert.Equal("Koffi", request.Assignee);
         Assert.Equal(Employee, request.HandledBy);
 
+        // Un prix annoncé par l'hôtel : rien n'avance avant l'accord du voyageur.
+        Assert.True(request.AwaitingGuestApproval);
+        Assert.Equal(RuleCode.AwaitingGuestApproval, Refusal(() => request.Start(Employee, Now.AddMinutes(2))));
+        request.ApprovePrice(Now.AddMinutes(3));
+
         request.Start(Employee, Now.AddMinutes(5));
         Assert.Equal(ServiceStatus.InProgress, request.Status);
         Assert.Equal(Now.AddMinutes(1), request.AcceptedAt); // l'acceptation garde sa date
@@ -122,6 +127,7 @@ public sealed class ServiceRequestTests
         Assert.Equal(Now.AddMinutes(20), request.DoneAt);
         Assert.Equal(Now.AddMinutes(20), request.ClosedAt);
         Assert.False(request.IsOpen);
+        Assert.Equal(BillingStatus.Pending, request.BillingStatus);
     }
 
     [Fact]
@@ -227,16 +233,26 @@ public sealed class ServiceRequestTests
         Assert.Equal(ServiceStatus.Pending, request.Status);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(10_000_000)]
-    public void Les_montants_limites_sont_acceptes(int amount)
+    [Fact]
+    public void Le_montant_maximal_est_accepte_et_attend_l_accord_du_voyageur()
     {
         var request = Pending();
 
-        request.Accept(Employee, null, amount, null, null, Now);
+        request.Accept(Employee, null, 10_000_000, null, null, Now);
 
-        Assert.Equal(amount, request.Amount);
+        Assert.Equal(10_000_000, request.Amount);
+        Assert.True(request.AwaitingGuestApproval);
+    }
+
+    [Fact]
+    public void Un_montant_nul_veut_dire_rien_a_payer()
+    {
+        var request = Pending();
+
+        request.Accept(Employee, null, 0, null, null, Now);
+
+        Assert.Null(request.Amount);
+        Assert.False(request.AwaitingGuestApproval);
     }
 
     [Theory]

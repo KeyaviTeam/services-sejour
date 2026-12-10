@@ -25,6 +25,16 @@ public sealed class ProblemCodeTests
         { RuleCode.CommentTooLong, "COMMENT_TOO_LONG", 400 },
         { RuleCode.TooManyPendingRequests, "TOO_MANY_PENDING_REQUESTS", 429 },
         { RuleCode.ApiRateLimitExceeded, "API_RATE_LIMIT_EXCEEDED", 429 },
+        { RuleCode.InvalidMenuItem, "INVALID_MENU_ITEM", 400 },
+        { RuleCode.MenuItemNotFound, "MENU_ITEM_NOT_FOUND", 404 },
+        { RuleCode.MenuFull, "MENU_FULL", 409 },
+        { RuleCode.InvalidOrder, "INVALID_ORDER", 400 },
+        { RuleCode.ItemUnavailable, "ITEM_UNAVAILABLE", 409 },
+        { RuleCode.MenuChanged, "MENU_CHANGED", 409 },
+        { RuleCode.InvalidBookingTime, "INVALID_BOOKING_TIME", 400 },
+        { RuleCode.PriceFixedByMenu, "PRICE_FIXED_BY_MENU", 409 },
+        { RuleCode.AwaitingGuestApproval, "AWAITING_GUEST_APPROVAL", 409 },
+        { RuleCode.NothingToApprove, "NOTHING_TO_APPROVE", 409 },
     };
 
     [Theory]

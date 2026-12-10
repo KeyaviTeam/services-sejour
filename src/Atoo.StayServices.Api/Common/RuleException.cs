@@ -44,6 +44,38 @@ public enum RuleCode
 
     /// <summary>Limite générale de requêtes dépassée (même code que l'ancien backend).</summary>
     ApiRateLimitExceeded,
+
+    // Carte des services.
+
+    /// <summary>Service de la carte mal rempli (nom, rubrique, horaires…).</summary>
+    InvalidMenuItem,
+
+    /// <summary>Service inconnu de cette carte (ou d'un autre hôtel).</summary>
+    MenuItemNotFound,
+
+    /// <summary>La carte a atteint son nombre maximal de services.</summary>
+    MenuFull,
+
+    /// <summary>Commande mal formée (vide, doublon, trop de lignes, rubriques mêlées…).</summary>
+    InvalidOrder,
+
+    /// <summary>Un service commandé n'est plus proposé, ou pas à cette heure.</summary>
+    ItemUnavailable,
+
+    /// <summary>Les prix ont changé depuis que le voyageur a ouvert la carte : il doit revoir le total.</summary>
+    MenuChanged,
+
+    /// <summary>Heure de réservation absente, passée ou trop lointaine.</summary>
+    InvalidBookingTime,
+
+    /// <summary>Le prix vient de la carte : la réception ne le change pas en acceptant.</summary>
+    PriceFixedByMenu,
+
+    /// <summary>Le voyageur doit d'abord confirmer le prix annoncé par l'hôtel.</summary>
+    AwaitingGuestApproval,
+
+    /// <summary>Rien à confirmer : aucun prix n'attend l'accord du voyageur.</summary>
+    NothingToApprove,
 }
 
 /// <summary>

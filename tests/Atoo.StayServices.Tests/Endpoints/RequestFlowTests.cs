@@ -77,6 +77,8 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.Equal("Koffi", (await accepted.ReadAsync<HotelRequestView>()).Assignee);
 
+        // Le prix vient de l'hôtel : le voyageur le confirme avant que rien n'avance.
+        Assert.Equal(HttpStatusCode.OK, (await stay.Guest.PostAsync($"{stay.GuestRoute()}/requests/{request.PublicId}/approve", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await stay.HotelAsync("start", request.PublicId)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await stay.HotelAsync("done", request.PublicId)).StatusCode);
 
@@ -90,7 +92,7 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
         Assert.NotNull(seen.DoneAt);
 
         Assert.Equal(
-            [RequestChange.Created, RequestChange.Accepted, RequestChange.Started, RequestChange.Done],
+            [RequestChange.Created, RequestChange.Accepted, RequestChange.Approved, RequestChange.Started, RequestChange.Done],
             _api.Notifier.For(request.PublicId).Select(s => s.Change));
     }
 

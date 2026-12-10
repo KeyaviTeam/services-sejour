@@ -30,6 +30,35 @@ public enum ServiceStatus
     Cancelled,
 }
 
+/// <summary>D'où vient une demande : texte libre, ou commande sur la carte de l'hôtel.</summary>
+public enum RequestOrigin
+{
+    Free,
+    Menu,
+}
+
+/// <summary>
+/// Où en est le montant d'une demande terminée avec la facture du séjour
+/// (service Facturation).
+/// </summary>
+public enum BillingStatus
+{
+    /// <summary>Rien à facturer (pas de montant, ou pas encore livrée).</summary>
+    None,
+
+    /// <summary>Livrée : le montant part à la facturation (réessayé jusqu'à réussir).</summary>
+    Pending,
+
+    /// <summary>Ajouté au compte du séjour.</summary>
+    Billed,
+
+    /// <summary>Le séjour était déjà facturé : la réception doit l'ajouter à la main (après un avoir).</summary>
+    FolioClosed,
+
+    /// <summary>Séjour annulé, ou refus définitif : le montant ne sera pas facturé.</summary>
+    NotBilled,
+}
+
 /// <summary>Limites des demandes, en un seul endroit (le contrat les reprend).</summary>
 public static class RequestRules
 {
@@ -168,8 +197,45 @@ public sealed class ServiceRequest
     /// <summary>Version de ligne (xmin) : deux actions simultanées ne s'écrasent pas.</summary>
     public uint Version { get; private set; }
 
+    public RequestOrigin Origin { get; private set; }
+
+    /// <summary>Services commandés sur la carte, avec leur prix figé ; vide pour une demande libre.</summary>
+    public List<ServiceRequestLine> Lines { get; private set; } = [];
+
+    /// <summary>Précision du voyageur sur sa commande (« vers 8 h, sans sucre »).</summary>
+    public string? GuestNote { get; private set; }
+
+    /// <summary>Jour et heure choisis par le voyageur, pour un service sur réservation.</summary>
+    public DateTimeOffset? RequestedFor { get; private set; }
+
+    /// <summary>
+    /// Vrai : l'hôtel a annoncé un prix que le voyageur n'a pas encore confirmé.
+    /// Rien n'avance (ni rien ne se facture) avant son accord.
+    /// </summary>
+    public bool AwaitingGuestApproval { get; private set; }
+
+    public DateTimeOffset? GuestApprovedAt { get; private set; }
+
+    public BillingStatus BillingStatus { get; private set; }
+    public int BillingAttempts { get; private set; }
+    public DateTimeOffset? BillingNextAttemptAt { get; private set; }
+    public string? BillingError { get; private set; }
+    public DateTimeOffset? BilledAt { get; private set; }
+
     /// <summary>La demande attend-elle encore l'hôtel, ou est-elle en cours ?</summary>
     public bool IsOpen => Status is ServiceStatus.Pending or ServiceStatus.Accepted or ServiceStatus.InProgress;
+
+    /// <summary>Commande dont tous les prix viennent de la carte (fixes ou offerts) : l'hôtel ne les change pas.</summary>
+    public bool IsPricedByMenu => Origin == RequestOrigin.Menu && Lines.Count > 0 && Lines.All(l => l.UnitPrice is not null);
+
+    /// <summary>Texte court de la commande, pour la facture et les notifications (« Petit-déjeuner ×2, Eau ×1 »).</summary>
+    public string Summary(int maxLength = 120)
+    {
+        var text = Origin == RequestOrigin.Menu && Lines.Count > 0
+            ? string.Join(", ", Lines.OrderBy(l => l.Position).Select(l => l.Quantity > 1 ? $"{l.Name} ×{l.Quantity}" : l.Name))
+            : Message;
+        return text.Length <= maxLength ? text : text[..(maxLength - 1)] + "…";
+    }
 
     /// <summary>Refus quand le voyageur n'est pas installé à l'hôtel (ou que le séjour n'est pas le sien).</summary>
     public static RuleException NotInHouse() => new(RuleCode.StayNotInHouse,
@@ -209,7 +275,63 @@ public sealed class ServiceRequest
         };
     }
 
-    /// <summary>L'hôtel prend la demande en charge, avec une précision, un montant et un délai éventuels.</summary>
+    /// <summary>Une ligne de commande déjà vérifiée (service de la carte, quantité permise).</summary>
+    public sealed record OrderedItem(MenuItem Item, int Quantity);
+
+    /// <summary>
+    /// Le voyageur commande sur la carte. Les services et quantités ont été
+    /// vérifiés par l'appelant contre la carte À JOUR ; les prix sont figés ici.
+    /// </summary>
+    public static ServiceRequest Order(
+        StayContext stay, Guid guestId, IReadOnlyList<OrderedItem> items, string? note, DateTimeOffset? requestedFor, DateTimeOffset now)
+    {
+        if (stay.Presence != StayPresence.InHouse)
+        {
+            throw NotInHouse();
+        }
+        if (items.Count == 0)
+        {
+            throw new RuleException(RuleCode.InvalidOrder, "Choisissez au moins un service.");
+        }
+
+        var request = new ServiceRequest
+        {
+            Id = Guid.CreateVersion7(now),
+            EstablishmentId = stay.EstablishmentId,
+            GuestId = guestId,
+            ReservationReference = StayReference.Key(stay.Reference),
+            GuestName = stay.GuestName,
+            RoomNumber = stay.RoomNumber,
+            Category = items[0].Item.Category,
+            Origin = RequestOrigin.Menu,
+            Status = ServiceStatus.Pending,
+            GuestNote = MenuRules.Limited(note, MenuRules.GuestNoteMaxLength, RuleCode.InvalidOrder, "La précision"),
+            RequestedFor = requestedFor,
+            CreatedAt = now,
+        };
+        for (var i = 0; i < items.Count; i++)
+        {
+            request.Lines.Add(ServiceRequestLine.Of(items[i].Item, items[i].Quantity, i, now));
+        }
+
+        // Le texte de la demande reste rempli : la réception et les anciennes
+        // versions des applications le lisent tel quel.
+        request.Message = request.Summary(RequestRules.MessageMaxLength);
+        // Tous les prix connus : le total est dû à la livraison, sans autre
+        // accord. Un service « sur demande » : l'hôtel annoncera le montant.
+        request.Amount = request.IsPricedByMenu ? request.Lines.Sum(l => l.Total!.Value) : null;
+        return request;
+    }
+
+    /// <summary>
+    /// L'hôtel prend la demande en charge, avec une précision, un montant et un délai éventuels.
+    /// </summary>
+    /// <remarks>
+    /// <b>Rien sur la facture sans l'accord du voyageur.</b> Un montant vient
+    /// soit de la carte (prix vu avant de commander, que la réception ne
+    /// change pas), soit de l'hôtel : il doit alors être confirmé par le
+    /// voyageur avant que la demande avance.
+    /// </remarks>
     public void Accept(Guid employeeId, string? note, decimal? amount, int? delayMinutes, string? assignee, DateTimeOffset now)
     {
         RequireStatus("accepter", ServiceStatus.Pending);
@@ -222,20 +344,42 @@ public sealed class ServiceRequest
         {
             throw new RuleException(RuleCode.InvalidDelay, "Le délai annoncé doit tenir dans la journée.");
         }
+        if (IsPricedByMenu && amount is not null && amount != Amount)
+        {
+            throw new RuleException(RuleCode.PriceFixedByMenu,
+                "Le prix vient de votre carte : le client l'a vu en commandant. Refusez la demande s'il ne convient plus.");
+        }
 
         Status = ServiceStatus.Accepted;
         HotelNote = RequestRules.Optional(note, RequestRules.NoteMaxLength);
-        Amount = amount;
+        if (!IsPricedByMenu)
+        {
+            Amount = amount is > 0 ? amount : null;
+            AwaitingGuestApproval = Amount is not null;
+        }
         DelayMinutes = delayMinutes;
         Assignee = RequestRules.Optional(assignee, RequestRules.AssigneeMaxLength);
         HandledBy = employeeId;
         AcceptedAt = now;
     }
 
+    /// <summary>Le voyageur accepte le prix annoncé par l'hôtel : la demande peut avancer.</summary>
+    public void ApprovePrice(DateTimeOffset now)
+    {
+        RequireStatus("confirmer", ServiceStatus.Accepted);
+        if (!AwaitingGuestApproval)
+        {
+            throw new RuleException(RuleCode.NothingToApprove, "Aucun prix n'attend votre accord pour cette demande.");
+        }
+        AwaitingGuestApproval = false;
+        GuestApprovedAt = now;
+    }
+
     /// <summary>La demande est en cours (commande en préparation, ménage en route).</summary>
     public void Start(Guid employeeId, DateTimeOffset now)
     {
         RequireStatus("commencer", ServiceStatus.Pending, ServiceStatus.Accepted);
+        RequireGuestApproval();
         // Commencer sans avoir accepté, c'est accepter de fait.
         AcceptedAt ??= now;
         Status = ServiceStatus.InProgress;
@@ -246,10 +390,55 @@ public sealed class ServiceRequest
     public void Complete(Guid employeeId, DateTimeOffset now)
     {
         RequireStatus("terminer", ServiceStatus.Pending, ServiceStatus.Accepted, ServiceStatus.InProgress);
+        RequireGuestApproval();
         Status = ServiceStatus.Done;
         HandledBy = employeeId;
         DoneAt = now;
         ClosedAt = now;
+        // Livré : le montant part à la facture du séjour (une demande à 0 FCFA ne s'envoie pas).
+        if (Amount is > 0)
+        {
+            BillingStatus = BillingStatus.Pending;
+            BillingNextAttemptAt = now;
+        }
+    }
+
+    /// <summary>Le montant est sur le compte du séjour.</summary>
+    public void MarkBilled(DateTimeOffset now)
+    {
+        BillingStatus = BillingStatus.Billed;
+        BilledAt = now;
+        BillingAttempts++;
+        BillingNextAttemptAt = null;
+        BillingError = null;
+    }
+
+    /// <summary>Échec passager : nouvel essai plus tard (de 30 s à 1 h entre deux essais).</summary>
+    public void MarkBillingRetry(string error, DateTimeOffset now)
+    {
+        BillingAttempts++;
+        var delay = TimeSpan.FromSeconds(30 * Math.Pow(2, Math.Min(BillingAttempts - 1, 7)));
+        BillingNextAttemptAt = now + (delay < TimeSpan.FromHours(1) ? delay : TimeSpan.FromHours(1));
+        BillingError = error.Length <= 300 ? error : error[..300];
+    }
+
+    /// <summary>Refus définitif : le compte est facturé (la réception s'en charge) ou le séjour annulé.</summary>
+    public void MarkBillingStopped(BillingStatus status, string error)
+    {
+        BillingStatus = status;
+        BillingAttempts++;
+        BillingNextAttemptAt = null;
+        BillingError = error.Length <= 300 ? error : error[..300];
+    }
+
+    /// <summary>Rien n'avance tant qu'un prix annoncé par l'hôtel attend l'accord du voyageur.</summary>
+    private void RequireGuestApproval()
+    {
+        if (AwaitingGuestApproval)
+        {
+            throw new RuleException(RuleCode.AwaitingGuestApproval,
+                "Le client n'a pas encore confirmé le prix annoncé : attendez sa réponse dans l'appli.");
+        }
     }
 
     /// <summary>L'hôtel refuse, et dit pourquoi : le voyageur ne reste jamais sans explication.</summary>
@@ -267,10 +456,17 @@ public sealed class ServiceRequest
         ClosedAt = now;
     }
 
-    /// <summary>Le voyageur retire sa demande tant que l'hôtel ne l'a pas prise en charge.</summary>
+    /// <summary>
+    /// Le voyageur retire sa demande tant que l'hôtel ne l'a pas prise en
+    /// charge, ou refuse le prix que l'hôtel vient d'annoncer.
+    /// </summary>
     public void Cancel(DateTimeOffset now)
     {
-        RequireStatus("annuler", ServiceStatus.Pending);
+        if (!(Status == ServiceStatus.Accepted && AwaitingGuestApproval))
+        {
+            RequireStatus("annuler", ServiceStatus.Pending);
+        }
+        AwaitingGuestApproval = false;
         Status = ServiceStatus.Cancelled;
         CancelledAt = now;
         ClosedAt = now;

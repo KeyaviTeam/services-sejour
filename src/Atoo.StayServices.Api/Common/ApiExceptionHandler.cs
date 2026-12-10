@@ -63,13 +63,22 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
             or RuleCode.InvalidDelay
             or RuleCode.DeclineReasonRequired
             or RuleCode.InvalidRating
-            or RuleCode.CommentTooLong => StatusCodes.Status400BadRequest,
+            or RuleCode.CommentTooLong
+            or RuleCode.InvalidMenuItem
+            or RuleCode.InvalidOrder
+            or RuleCode.InvalidBookingTime => StatusCodes.Status400BadRequest,
 
-        RuleCode.RequestNotFound => StatusCodes.Status404NotFound,
+        RuleCode.RequestNotFound or RuleCode.MenuItemNotFound => StatusCodes.Status404NotFound,
 
         RuleCode.StayNotInHouse
             or RuleCode.StayNotStarted
-            or RuleCode.RequestStatusConflict => StatusCodes.Status409Conflict,
+            or RuleCode.RequestStatusConflict
+            or RuleCode.MenuFull
+            or RuleCode.ItemUnavailable
+            or RuleCode.MenuChanged
+            or RuleCode.PriceFixedByMenu
+            or RuleCode.AwaitingGuestApproval
+            or RuleCode.NothingToApprove => StatusCodes.Status409Conflict,
 
         RuleCode.TooManyPendingRequests or RuleCode.ApiRateLimitExceeded => StatusCodes.Status429TooManyRequests,
 

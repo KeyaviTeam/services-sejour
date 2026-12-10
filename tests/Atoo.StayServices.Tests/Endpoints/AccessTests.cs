@@ -69,8 +69,9 @@ public sealed class AccessTests(StayServicesApiFactory factory) : IClassFixture<
     [MemberData(nameof(HotelRoutes))]
     public async Task ATOO_et_les_autres_services_n_entrent_nulle_part(string method, string url)
     {
-        // Refusés dès le jeton (401) : ils n'ont pas leur place dans ce service.
-        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(method, url, TestTokens.AtooAgent()));
+        // Un agent ATOO est reconnu (il tient la carte de départ) mais n'a rien
+        // à faire ici : 403. Un compte de service est refusé dès le jeton : 401.
+        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(method, url, TestTokens.AtooAgent()));
         Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(method, url, TestTokens.Service("sejour-service")));
     }
 

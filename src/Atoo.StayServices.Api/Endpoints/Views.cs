@@ -25,12 +25,26 @@ public sealed record GuestRequestView(
     DateTimeOffset? StartedAt,
     DateTimeOffset? DoneAt,
     DateTimeOffset? DeclinedAt,
-    DateTimeOffset? CancelledAt)
+    DateTimeOffset? CancelledAt,
+    RequestOrigin Origin,
+    IReadOnlyList<RequestLineView> Lines,
+    string? GuestNote,
+    DateTimeOffset? RequestedFor,
+    bool AwaitingGuestApproval,
+    bool Billed)
 {
     public static GuestRequestView Of(ServiceRequest r) => new(
         r.Id, r.ReservationReference, r.Category, RequestRules.LabelOf(r.Category), r.Message, r.Status, r.RoomNumber,
         r.HotelNote, r.Amount, RequestRules.Currency, r.DelayMinutes, r.CreatedAt, r.AcceptedAt, r.StartedAt, r.DoneAt,
-        r.DeclinedAt, r.CancelledAt);
+        r.DeclinedAt, r.CancelledAt, r.Origin, RequestLineView.Of(r), r.GuestNote, r.RequestedFor, r.AwaitingGuestApproval,
+        r.BillingStatus == BillingStatus.Billed);
+}
+
+/// <summary>Un service commandé, avec le prix au moment de la commande (<c>null</c> : sur demande).</summary>
+public sealed record RequestLineView(Guid MenuItemId, string Name, decimal? UnitPrice, int Quantity, decimal? Total)
+{
+    public static IReadOnlyList<RequestLineView> Of(ServiceRequest r) =>
+        [.. r.Lines.OrderBy(l => l.Position).Select(l => new RequestLineView(l.MenuItemId, l.Name, l.UnitPrice, l.Quantity, l.Total))];
 }
 
 /// <summary>Une demande vue par la réception : avec le nom du voyageur et la personne qui s'en charge.</summary>
@@ -54,7 +68,13 @@ public sealed record HotelRequestView(
     DateTimeOffset? StartedAt,
     DateTimeOffset? DoneAt,
     DateTimeOffset? DeclinedAt,
-    DateTimeOffset? CancelledAt)
+    DateTimeOffset? CancelledAt,
+    RequestOrigin Origin,
+    IReadOnlyList<RequestLineView> Lines,
+    string? GuestNote,
+    DateTimeOffset? RequestedFor,
+    bool AwaitingGuestApproval,
+    BillingStatus BillingStatus)
 {
     /// <summary>
     /// Toutes les demandes viennent de l'application pour l'instant. « DESK »
@@ -65,7 +85,8 @@ public sealed record HotelRequestView(
     public static HotelRequestView Of(ServiceRequest r) => new(
         r.Id, r.ReservationReference, r.Category, RequestRules.LabelOf(r.Category), r.Message, r.Status, r.RoomNumber,
         r.GuestName, r.HotelNote, r.Amount, RequestRules.Currency, r.DelayMinutes, r.Assignee, FromApp, r.CreatedAt,
-        r.AcceptedAt, r.StartedAt, r.DoneAt, r.DeclinedAt, r.CancelledAt);
+        r.AcceptedAt, r.StartedAt, r.DoneAt, r.DeclinedAt, r.CancelledAt, r.Origin, RequestLineView.Of(r), r.GuestNote,
+        r.RequestedFor, r.AwaitingGuestApproval, r.BillingStatus);
 }
 
 public sealed record FeedbackView(int Rating, string? Comment, DateTimeOffset UpdatedAt)
@@ -88,3 +109,67 @@ public sealed record DeclineRequestBody(string? Note);
 public sealed record AssignRequestBody(string? Assignee);
 
 public sealed record RateStayBody(int? Rating, string? Comment);
+
+/// <summary>Une ligne de commande : un service de la carte et sa quantité. Jamais de prix : il est lu dans la carte.</summary>
+public sealed record OrderLineBody(Guid? MenuItemId, int? Quantity);
+
+/// <summary>
+/// Commande sur la carte. <c>ExpectedTotal</c> : le total que l'appli a
+/// montré (<c>null</c> si un service est sur demande) ; s'il ne correspond
+/// plus à la carte, la commande est refusée.
+/// </summary>
+public sealed record OrderBody(IReadOnlyList<OrderLineBody>? Items, string? Note, DateTimeOffset? RequestedFor, decimal? ExpectedTotal);
+
+/// <summary>Un service de la carte, tel que l'hôtel (ou ATOO) le saisit. Heures au format HH:mm.</summary>
+public sealed record MenuItemBody(
+    string? Section,
+    string? Category,
+    string? Name,
+    string? Description,
+    string? PriceKind,
+    decimal? Price,
+    int? DelayMinutes,
+    bool? OnBooking,
+    string? AvailableFrom,
+    string? AvailableTo,
+    int? MaxQuantity,
+    string? Team,
+    bool? Offered);
+
+public sealed record ReorderBody(IReadOnlyList<Guid>? Ids);
+
+/// <summary>Un service de la carte vu par l'hôtel : tout, y compris le prix conseillé et s'il est visible.</summary>
+public sealed record HotelMenuItemView(
+    Guid Id, string Section, ServiceCategory Category, string Name, string? Description, PriceKind PriceKind,
+    decimal? Price, decimal? SuggestedPrice, int? DelayMinutes, bool OnBooking, string? AvailableFrom, string? AvailableTo,
+    int MaxQuantity, string? Team, bool Offered, bool Visible, bool FromTemplate, int Position, DateTimeOffset UpdatedAt)
+{
+    public static HotelMenuItemView Of(MenuItem i) => new(
+        i.Id, i.Section, i.Category, i.Name, i.Description, i.PriceKind, i.Price, i.SuggestedPrice, i.DelayMinutes, i.OnBooking,
+        MenuRules.FormatTime(i.AvailableFrom), MenuRules.FormatTime(i.AvailableTo), i.MaxQuantity, i.Team, i.Offered,
+        i.IsVisible, i.TemplateItemId is not null, i.Position, i.UpdatedAt);
+}
+
+/// <summary>Un service vu par le voyageur : ce qu'il faut pour choisir, rien de l'organisation de l'hôtel.</summary>
+public sealed record GuestMenuItemView(
+    Guid Id, string Name, string? Description, PriceKind PriceKind, decimal? Price, int? DelayMinutes, bool OnBooking,
+    string? AvailableFrom, string? AvailableTo, bool AvailableNow, int MaxQuantity)
+{
+    public static GuestMenuItemView Of(MenuItem i, DateTimeOffset now) => new(
+        i.Id, i.Name, i.Description, i.PriceKind, i.PriceKind == PriceKind.Free ? 0 : i.Price, i.DelayMinutes, i.OnBooking,
+        MenuRules.FormatTime(i.AvailableFrom), MenuRules.FormatTime(i.AvailableTo), i.IsAvailableAt(now), i.MaxQuantity);
+}
+
+public sealed record GuestMenuSectionView(string Section, ServiceCategory Category, IReadOnlyList<GuestMenuItemView> Items);
+
+/// <summary>Un service de la carte de départ (back-office ATOO).</summary>
+public sealed record TemplateItemView(
+    Guid Id, string Section, ServiceCategory Category, string Name, string? Description, PriceKind PriceKind,
+    decimal? SuggestedPrice, int? DelayMinutes, bool OnBooking, string? AvailableFrom, string? AvailableTo,
+    int MaxQuantity, string? Team, bool DefaultOffered, int Position, DateTimeOffset UpdatedAt)
+{
+    public static TemplateItemView Of(MenuTemplateItem t) => new(
+        t.Id, t.Section, t.Category, t.Name, t.Description, t.PriceKind, t.SuggestedPrice, t.DelayMinutes, t.OnBooking,
+        MenuRules.FormatTime(t.AvailableFrom), MenuRules.FormatTime(t.AvailableTo), t.MaxQuantity, t.Team, t.DefaultOffered,
+        t.Position, t.UpdatedAt);
+}

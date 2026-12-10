@@ -78,3 +78,9 @@ internal sealed record StaffAccessUpdatedV1(Guid EstablishmentId, Guid Subject, 
     public StaffAccessUpdate ToFact() =>
         new(MessageData.Id(EstablishmentId, "establishmentId"), MessageData.Id(Subject, "subject"), Owner, Permissions, Revoked, Revision);
 }
+
+/// <summary><c>backoffice.access.updated</c> v1 : l'état complet des droits d'un membre de l'équipe ATOO.</summary>
+internal sealed record BackofficeAccessUpdatedV1(Guid Subject, string Role, string[] Permissions, bool Revoked, long Revision)
+{
+    public BackofficeAccessUpdate ToFact() => new(MessageData.Id(Subject, "subject"), Role, Permissions, Revoked, Revision);
+}

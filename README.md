@@ -30,7 +30,10 @@ Ce qu'il faut aux autres équipes : [docs/notes-equipes/](docs/notes-equipes/REA
 | Séjours par message (arrivée, départ) | fait, testé |
 | Nom du voyageur pour la réception | **en attente** : champ `guestName` demandé à Hébergement ; en attendant, chambre et référence |
 | Demande saisie au comptoir par la réception | **plus tard** |
-| Lien avec la facturation | **à concevoir** avec le service Facturation |
+| Carte des services : carte de départ (ATOO), carte de l'hôtel, commande au prix de la carte | fait, testé |
+| Prix annoncé par l'hôtel : accord du voyageur avant d'avancer | fait, testé |
+| Lien avec la facturation (route interne `charges`, réessais, `FOLIO_CLOSED`) | fait, testé |
+| Notifications au voyageur (`notification.send`, outbox) | fait, testé |
 
 ## Lancer en local
 

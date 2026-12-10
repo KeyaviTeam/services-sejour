@@ -44,6 +44,9 @@ public static class CallerKinds
 
     /// <summary>Personnel d'un hôtel, Atoo Business (realm <c>business</c>, rôle <c>hotel-staff</c>).</summary>
     public const string Staff = "STAFF";
+
+    /// <summary>Équipe ATOO, back-office (realm <c>business</c>, rôle <c>atoo-admin</c>) : carte de départ seulement.</summary>
+    public const string Backoffice = "BACKOFFICE";
 }
 
 /// <summary>Rôles Keycloak attendus (atoo-infra, <c>keycloak/realms</c>).</summary>
@@ -51,6 +54,7 @@ public static class KeycloakRoles
 {
     public const string Guest = "client";
     public const string HotelStaff = "hotel-staff";
+    public const string AtooAdmin = "atoo-admin";
 }
 
 /// <summary>Noms des politiques d'autorisation, à poser sur chaque groupe de routes.</summary>
@@ -67,6 +71,15 @@ public static class AtooPolicies
     /// <c>stay.requests</c> (celles de l'hôtel choisi).
     /// </summary>
     public const string Realtime = "atoo-realtime";
+
+    /// <summary>Employé qui lit la carte des services de l'hôtel (<c>tarifs.view</c>).</summary>
+    public const string MenuRead = "atoo-menu-read";
+
+    /// <summary>Employé qui change la carte et ses prix (<c>tarifs.update</c>).</summary>
+    public const string MenuWrite = "atoo-menu-write";
+
+    /// <summary>Équipe ATOO qui tient la carte de départ (<c>platform.settings.manage</c>).</summary>
+    public const string MenuTemplate = "atoo-menu-template";
 }
 
 /// <summary>
@@ -77,4 +90,13 @@ public static class AtooPermissions
 {
     /// <summary>Voir et traiter les demandes du séjour, lire les avis (réception, gérants).</summary>
     public const string StayRequests = "stay.requests";
+
+    /// <summary>Voir les prix (dont la carte des services).</summary>
+    public const string TarifsView = "tarifs.view";
+
+    /// <summary>Changer les prix (dont la carte des services).</summary>
+    public const string TarifsUpdate = "tarifs.update";
+
+    /// <summary>Back-office : réglages de la plateforme, dont la carte de départ.</summary>
+    public const string PlatformSettings = "platform.settings.manage";
 }

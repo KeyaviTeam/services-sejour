@@ -222,11 +222,12 @@ public sealed class StayServicesHubTests(PostgresFixture database) : IDisposable
     [Fact]
     public async Task Un_agent_ATOO_ou_un_compte_de_service_n_ouvre_pas_le_canal()
     {
-        foreach (var token in new[] { TestTokens.AtooAgent(), TestTokens.Service("sejour-service") })
+        await using (var agent = Connect(TestTokens.AtooAgent()))
         {
-            await using var connection = Connect(token);
-            await AssertRefusedAsync(connection, HttpStatusCode.Unauthorized);
+            await AssertRefusedAsync(agent, HttpStatusCode.Forbidden);
         }
+        await using var service = Connect(TestTokens.Service("sejour-service"));
+        await AssertRefusedAsync(service, HttpStatusCode.Unauthorized);
     }
 
     [Fact]

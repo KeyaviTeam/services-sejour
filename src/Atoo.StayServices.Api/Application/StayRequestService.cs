@@ -1,5 +1,6 @@
 using Atoo.StayServices.Api.Domain;
 using Atoo.StayServices.Api.Endpoints;
+using Atoo.StayServices.Api.Messaging;
 using Atoo.StayServices.Api.Operations;
 using Atoo.StayServices.Api.Persistence;
 using Atoo.StayServices.Api.Realtime;
@@ -103,6 +104,132 @@ public sealed partial class StayRequestService(
         });
     }
 
+    /// <summary>
+    /// Le voyageur commande sur la carte de l'hôtel.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Les prix viennent de la carte, jamais de l'appli.</b> L'appli
+    /// n'envoie que des services et des quantités ; le prix est lu ici et
+    /// figé. Elle envoie aussi le total qu'elle a montré : s'il ne correspond
+    /// plus (l'hôtel vient de changer un prix), la commande est refusée
+    /// (<c>MENU_CHANGED</c>) et le voyageur revoit le total avant de payer.
+    /// </para>
+    /// <para>
+    /// Une commande ne mêle pas les rubriques : chacune va à son équipe
+    /// (l'appli envoie une commande par rubrique).
+    /// </para>
+    /// </remarks>
+    public async Task<GuestRequestView> OrderAsync(Guid guestId, string reference, OrderBody body, CancellationToken ct)
+    {
+        var lines = body.Items ?? [];
+        if (lines.Count == 0)
+        {
+            throw new RuleException(RuleCode.InvalidOrder, "Choisissez au moins un service.");
+        }
+        if (lines.Count > MenuRules.MaxLinesPerOrder)
+        {
+            throw new RuleException(RuleCode.InvalidOrder, $"Une commande compte {MenuRules.MaxLinesPerOrder} services au plus.");
+        }
+        if (lines.Any(l => l.MenuItemId is null || l.MenuItemId == Guid.Empty || l.Quantity is null)
+            || lines.Select(l => l.MenuItemId).Distinct().Count() != lines.Count)
+        {
+            throw new RuleException(RuleCode.InvalidOrder, "Chaque service apparaît une fois, avec sa quantité.");
+        }
+
+        var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse();
+        var now = clock.GetUtcNow();
+
+        var ids = lines.Select(l => l.MenuItemId!.Value).ToList();
+        var items = await db.MenuItems.AsNoTracking()
+            .Where(i => i.EstablishmentId == stay.EstablishmentId && ids.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, ct);
+
+        var ordered = new List<ServiceRequest.OrderedItem>(lines.Count);
+        foreach (var line in lines)
+        {
+            // Service d'un autre hôtel ou supprimé : même réponse, rien n'est révélé.
+            if (!items.TryGetValue(line.MenuItemId!.Value, out var item) || !item.IsVisible)
+            {
+                throw new RuleException(RuleCode.ItemUnavailable,
+                    "Un service de votre commande n'est plus proposé. Rouvrez la carte de l'hôtel.");
+            }
+            if (line.Quantity < 1 || line.Quantity > item.MaxQuantity)
+            {
+                throw new RuleException(RuleCode.InvalidOrder,
+                    $"« {item.Name} » : de 1 à {item.MaxQuantity} à la fois.");
+            }
+            ordered.Add(new ServiceRequest.OrderedItem(item, line.Quantity!.Value));
+        }
+
+        if (ordered.Select(o => o.Item.Section).Distinct(StringComparer.Ordinal).Count() > 1)
+        {
+            throw new RuleException(RuleCode.InvalidOrder, "Une commande par rubrique : elles vont à des équipes différentes.");
+        }
+
+        var booking = ordered.Any(o => o.Item.OnBooking);
+        DateTimeOffset? requestedFor = null;
+        if (booking)
+        {
+            if (body.RequestedFor is not { } at || at <= now.AddMinutes(15) || at > now + MenuRules.MaxBookingAhead)
+            {
+                throw new RuleException(RuleCode.InvalidBookingTime,
+                    "Choisissez le jour et l'heure : au moins 15 minutes à l'avance, 30 jours au plus.");
+            }
+            requestedFor = at;
+        }
+        var when = requestedFor ?? now;
+        var closed = ordered.FirstOrDefault(o => !o.Item.IsAvailableAt(when));
+        if (closed is not null)
+        {
+            throw new RuleException(RuleCode.ItemUnavailable,
+                $"« {closed.Item.Name} » se commande de {MenuRules.FormatTime(closed.Item.AvailableFrom)} à {MenuRules.FormatTime(closed.Item.AvailableTo)}.");
+        }
+
+        var request = ServiceRequest.Order(stay, guestId, ordered, body.Note, requestedFor, now);
+        if (body.ExpectedTotal != request.Amount)
+        {
+            throw new RuleException(RuleCode.MenuChanged,
+                "Les prix de l'hôtel viennent de changer. Vérifiez le nouveau total avant d'envoyer.");
+        }
+
+        await EnsurePendingRoomAsync(request.ReservationReference, ct);
+        db.ServiceRequests.Add(request);
+        await db.SaveChangesAsync(ct);
+        metrics.RequestCreated(request.Category);
+        await NotifyAsync(request, RequestChange.Created);
+        return GuestRequestView.Of(request);
+    }
+
+    /// <summary>Le voyageur accepte le prix annoncé par l'hôtel.</summary>
+    public Task<GuestRequestView> ApproveAsync(Guid guestId, string reference, Guid requestId, CancellationToken ct)
+    {
+        var key = StayReference.Key(reference);
+        return ConflictRetry.RunAsync(db, async () =>
+        {
+            var request = await db.ServiceRequests
+                .SingleOrDefaultAsync(r => r.Id == requestId && r.GuestId == guestId && r.ReservationReference == key, ct)
+                ?? throw NotFound();
+
+            request.ApprovePrice(clock.GetUtcNow());
+            await db.SaveChangesAsync(ct);
+            await NotifyAsync(request, RequestChange.Approved);
+            return GuestRequestView.Of(request);
+        });
+    }
+
+    private async Task EnsurePendingRoomAsync(string reservationKey, CancellationToken ct)
+    {
+        var pending = await db.ServiceRequests.CountAsync(
+            r => r.ReservationReference == reservationKey && r.Status == ServiceStatus.Pending, ct);
+        if (pending >= RequestRules.MaxPendingPerStay)
+        {
+            throw new RuleException(RuleCode.TooManyPendingRequests,
+                $"Vous avez déjà {RequestRules.MaxPendingPerStay} demandes en attente. L'hôtel y répond : "
+                + "patientez un instant ou appelez la réception.");
+        }
+    }
+
     // =================================================================
     // HÔTEL
     // =================================================================
@@ -165,6 +292,11 @@ public sealed partial class StayRequestService(
                 ?? throw NotFound();
 
             action(request);
+            // Notification au téléphone du voyageur, dans la même transaction.
+            if (GuestPushes.For(request, change, request.Id.ToString(), clock.GetUtcNow()) is { } push)
+            {
+                db.Outbox.Add(push);
+            }
             await db.SaveChangesAsync(ct);
             if (!request.IsOpen)
             {
