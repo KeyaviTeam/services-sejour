@@ -21,6 +21,10 @@ public static class StayServiceEndpoints
         MapHotelRoutes(routes.MapGroup($"{Prefix}/hotel").RequireAuthorization(AtooPolicies.StayRequests));
         MapHotelMenuRoutes(routes.MapGroup($"{Prefix}/hotel/menu"));
         MapTemplateRoutes(routes.MapGroup($"{Prefix}/backoffice/menu-template").RequireAuthorization(AtooPolicies.MenuTemplate));
+
+        // Les avis des voyageurs, lus par l'équipe ATOO (platform.reservations.read).
+        routes.MapGet($"{Prefix}/backoffice/feedback", (int? days, Guid? establishmentId, FeedbackService feedback, CancellationToken ct) =>
+            feedback.ListForBackofficeAsync(days, establishmentId, ct)).RequireAuthorization(AtooPolicies.FeedbackRead);
         return routes;
     }
 

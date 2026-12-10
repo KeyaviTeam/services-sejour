@@ -266,3 +266,20 @@ ligne de droits, droits retirés ou permission absente : 403.
 
 Elle est copiée chez un hôtel **une seule fois**, à la première ouverture de
 sa carte ; la changer ensuite ne touche pas les cartes déjà copiées.
+
+## 7. Avis des voyageurs (back-office ATOO)
+
+Les avis vont à l'équipe ATOO, pas à l'hôtel. Même jeton qu'au § 6, permission
+`platform.reservations.read`. Sans ligne de droits, droits retirés ou
+permission absente : 403.
+
+| Méthode et chemin | Rôle |
+| --- | --- |
+| `GET /backoffice/feedback?days=30&establishmentId={uuid}` | Les avis de la période, le plus récent d'abord (1 000 au plus) |
+
+`days` va de 1 à 365 (30 par défaut) et porte sur la date du dernier envoi de
+l'avis ; `establishmentId` est facultatif. Chaque avis : `reference`,
+`establishmentId`, `rating` (1 à 5), `comment` (les points cochés puis le mot
+du voyageur, ou `null`), `createdAt`, `updatedAt`, et ce que le service sait du
+séjour : `guestName`, `rooms`, `checkedInAt`, `checkOut` (vides si Hébergement
+ne les a pas envoyés), `presence` (`IN_HOUSE` ou `DEPARTED`).

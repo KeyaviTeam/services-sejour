@@ -80,6 +80,9 @@ public static class AtooPolicies
 
     /// <summary>Équipe ATOO qui tient la carte de départ (<c>platform.settings.manage</c>).</summary>
     public const string MenuTemplate = "atoo-menu-template";
+
+    /// <summary>Équipe ATOO qui lit les avis des voyageurs, tous hôtels (<c>platform.reservations.read</c>).</summary>
+    public const string FeedbackRead = "atoo-feedback-read";
 }
 
 /// <summary>
@@ -99,4 +102,10 @@ public static class AtooPermissions
 
     /// <summary>Back-office : réglages de la plateforme, dont la carte de départ.</summary>
     public const string PlatformSettings = "platform.settings.manage";
+
+    /// <summary>
+    /// Back-office : suivre les réservations de la plateforme. Les avis des
+    /// voyageurs vont à l'équipe qui suit les séjours.
+    /// </summary>
+    public const string PlatformReservationsRead = "platform.reservations.read";
 }

@@ -1,4 +1,5 @@
 using Atoo.StayServices.Api.Domain;
+using Atoo.StayServices.Api.Stays;
 
 namespace Atoo.StayServices.Api.Endpoints;
 
@@ -93,6 +94,24 @@ public sealed record FeedbackView(int Rating, string? Comment, DateTimeOffset Up
 {
     public static FeedbackView Of(StayFeedback f) => new(f.Rating, f.Comment, f.UpdatedAt);
 }
+
+/// <summary>
+/// Un avis vu par l'équipe ATOO : la note, le commentaire tel qu'envoyé, et
+/// ce que le service sait du séjour (nom, chambres, dates, présence). Les
+/// champs du séjour sont vides si Hébergement ne les a pas envoyés.
+/// </summary>
+public sealed record BackofficeFeedbackView(
+    string Reference,
+    Guid EstablishmentId,
+    int Rating,
+    string? Comment,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string? GuestName,
+    string? Rooms,
+    DateTimeOffset? CheckedInAt,
+    DateOnly? CheckOut,
+    StayPresence Presence);
 
 /// <summary>Fiche d'une réservation côté hôtel : ses demandes et l'avis du voyageur.</summary>
 public sealed record ReservationFileView(IReadOnlyList<HotelRequestView> Requests, FeedbackView? Feedback);

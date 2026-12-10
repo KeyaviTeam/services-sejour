@@ -17,6 +17,62 @@ public sealed class FeedbackService(
 {
     private const int MaxAttempts = 3;
 
+    /// <summary>Période lue par le back-office : 30 jours par défaut, un an au plus.</summary>
+    public const int DefaultDays = 30;
+    public const int MaxDays = 365;
+
+    /// <summary>Au plus 1 000 avis par lecture, les plus récents d'abord.</summary>
+    public const int MaxListed = 1000;
+
+    /// <summary>
+    /// Les avis de la période, tous hôtels ou un seul, pour l'équipe ATOO.
+    /// Chaque avis porte ce que le service sait du séjour (nom, chambres,
+    /// dates) : le back-office n'a pas à le redemander ailleurs.
+    /// </summary>
+    public async Task<IReadOnlyList<BackofficeFeedbackView>> ListForBackofficeAsync(int? days, Guid? establishmentId, CancellationToken ct)
+    {
+        var span = days ?? DefaultDays;
+        if (span < 1 || span > MaxDays)
+        {
+            throw new RuleException(RuleCode.InvalidRequest, $"La période va de 1 à {MaxDays} jours.");
+        }
+        if (establishmentId == Guid.Empty)
+        {
+            throw new RuleException(RuleCode.InvalidRequest, "Établissement invalide.");
+        }
+
+        var since = clock.GetUtcNow().AddDays(-span);
+        var query = db.StayFeedbacks.AsNoTracking().Where(f => f.UpdatedAt >= since);
+        if (establishmentId is { } hotel)
+        {
+            query = query.Where(f => f.EstablishmentId == hotel);
+        }
+
+        // Jointure à gauche : un avis reste lisible même si le séjour local a disparu.
+        var rows = await (
+            from f in query
+            join s in db.Stays.AsNoTracking() on f.ReservationReference equals s.Reference into joined
+            from s in joined.DefaultIfEmpty()
+            orderby f.UpdatedAt descending
+            select new
+            {
+                f.ReservationReference, f.EstablishmentId, f.Rating, f.Comment, f.CreatedAt, f.UpdatedAt,
+                GuestName = s == null ? null : s.GuestName,
+                Rooms = s == null ? null : s.Rooms,
+                CheckedInAt = s == null ? null : s.CheckedInAt,
+                CheckOut = s == null ? null : s.CheckOut,
+                CheckedOutAt = s == null ? null : s.CheckedOutAt,
+            })
+            .Take(MaxListed)
+            .ToListAsync(ct);
+
+        return rows.Select(r => new BackofficeFeedbackView(
+            r.ReservationReference, r.EstablishmentId, r.Rating, r.Comment, r.CreatedAt, r.UpdatedAt,
+            r.GuestName, r.Rooms, r.CheckedInAt, r.CheckOut,
+            // Même règle que Stay.Presence ; un avis n'existe qu'après l'arrivée.
+            r.CheckedOutAt is not null ? StayPresence.Departed : StayPresence.InHouse)).ToList();
+    }
+
     /// <summary>L'avis du voyageur sur ce séjour, ou <c>null</c> s'il n'en a pas donné.</summary>
     public async Task<FeedbackView?> GetForGuestAsync(Guid guestId, string reference, CancellationToken ct)
     {
