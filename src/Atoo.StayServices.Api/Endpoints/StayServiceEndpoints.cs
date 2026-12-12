@@ -15,17 +15,41 @@ public static class StayServiceEndpoints
 {
     public const string Prefix = "/api/v1/stay-services";
 
+    /// <summary>
+    /// Routes internes : bloquées par la passerelle (<c>/api/v1/internal/**</c>),
+    /// appelées seulement sur le réseau des services, avec un jeton de compte
+    /// de service listé dans <c>Atoo:Keycloak:ServiceApplications</c>.
+    /// </summary>
+    public const string InternalPrefix = "/api/v1/internal/stay-services";
+
     public static IEndpointRouteBuilder MapStayServiceEndpoints(this IEndpointRouteBuilder routes)
     {
         MapGuestRoutes(routes.MapGroup($"{Prefix}/client/stays/{{reference}}").RequireAuthorization(AtooPolicies.Client));
         MapHotelRoutes(routes.MapGroup($"{Prefix}/hotel").RequireAuthorization(AtooPolicies.StayRequests));
         MapHotelMenuRoutes(routes.MapGroup($"{Prefix}/hotel/menu"));
         MapTemplateRoutes(routes.MapGroup($"{Prefix}/backoffice/menu-template").RequireAuthorization(AtooPolicies.MenuTemplate));
+        MapReceptionistRoutes(routes.MapGroup(InternalPrefix).RequireAuthorization(AtooPolicies.InternalReceptionist));
 
         // Les avis des voyageurs, lus par l'équipe ATOO (platform.reservations.read).
         routes.MapGet($"{Prefix}/backoffice/feedback", (int? days, Guid? establishmentId, FeedbackService feedback, CancellationToken ct) =>
             feedback.ListForBackofficeAsync(days, establishmentId, ct)).RequireAuthorization(AtooPolicies.FeedbackRead);
         return routes;
+    }
+
+    /// <summary>Réceptionniste virtuel (Communication) : lire la carte, créer une demande au nom du voyageur.</summary>
+    private static void MapReceptionistRoutes(RouteGroupBuilder internalRoutes)
+    {
+        internalRoutes.MapGet("/establishments/{establishmentId:guid}/menu", (Guid establishmentId, MenuService menu, CancellationToken ct) =>
+            menu.MenuForReceptionistAsync(establishmentId, ct));
+
+        internalRoutes.MapPost("/stays/{reference}/requests", async (
+            string reference, InternalRequestBody? body, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+        {
+            var (request, created) = await requests.SubmitForCallerAsync(
+                RequestGuards.ValidReference(reference),
+                body ?? throw new RuleException(RuleCode.InvalidRequest, "Demande requise."), ct);
+            return created ? Results.Created($"{http.Request.Path}/{request.PublicId}", request) : Results.Ok(request);
+        });
     }
 
     private static void MapGuestRoutes(RouteGroupBuilder stay)

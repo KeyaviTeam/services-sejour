@@ -242,7 +242,12 @@ public sealed class ServiceRequest
         "Les services de l'hôtel s'ouvrent une fois votre arrivée enregistrée à la réception.");
 
     /// <summary>Le voyageur écrit sa demande. Seul un voyageur installé à l'hôtel peut le faire.</summary>
-    public static ServiceRequest Submit(StayContext stay, Guid guestId, ServiceCategory category, string? message, DateTimeOffset now)
+    /// <param name="id">
+    /// Identifiant imposé par l'appelant (demande prise au téléphone par le
+    /// réceptionniste virtuel) : un renvoi retrouve la même demande au lieu
+    /// d'en créer une seconde. <c>null</c> : identifiant neuf.
+    /// </param>
+    public static ServiceRequest Submit(StayContext stay, Guid guestId, ServiceCategory category, string? message, DateTimeOffset now, Guid? id = null)
     {
         if (stay.Presence != StayPresence.InHouse)
         {
@@ -262,7 +267,7 @@ public sealed class ServiceRequest
 
         return new ServiceRequest
         {
-            Id = Guid.CreateVersion7(now),
+            Id = id ?? Guid.CreateVersion7(now),
             EstablishmentId = stay.EstablishmentId,
             GuestId = guestId,
             ReservationReference = StayReference.Key(stay.Reference),

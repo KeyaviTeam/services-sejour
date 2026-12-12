@@ -101,7 +101,7 @@ public static class TestTokens
         return new TestStaff(Sign(StaffClaims(who)), Guid.Parse(who), hotelPublicId, permissions ?? Receptionist, isOwner);
     }
 
-    /// <summary>Jeton du compte de service d'un client Keycloak : aucun n'a sa place ici.</summary>
+    /// <summary>Jeton du compte de service d'un client Keycloak : seul celui listé dans ServiceApplications entre (routes internes).</summary>
     public static string Service(string client) => Sign(ServiceClaims(client));
 
     /// <summary>Un agent ATOO connecté au back-office (rôle atoo-admin).</summary>

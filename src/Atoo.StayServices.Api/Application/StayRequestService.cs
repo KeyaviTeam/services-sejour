@@ -87,6 +87,52 @@ public sealed partial class StayRequestService(
         return GuestRequestView.Of(request);
     }
 
+    /// <summary>
+    /// Demande prise au téléphone par le réceptionniste virtuel, au nom du
+    /// voyageur qui a appelé. Mêmes règles qu'une demande écrite (séjour à
+    /// lui, installé, limite des demandes en attente) ; la réception la voit
+    /// arriver comme les autres et la valide.
+    /// </summary>
+    /// <returns>La demande, et vrai si elle vient d'être créée (faux : déjà reçue).</returns>
+    public async Task<(GuestRequestView Request, bool Created)> SubmitForCallerAsync(
+        string reference, InternalRequestBody body, CancellationToken ct)
+    {
+        var sourceId = body.SourceId is { } id && id != Guid.Empty
+            ? id
+            : throw new RuleException(RuleCode.InvalidRequest, "Identifiant de la demande requis.");
+        var guestId = body.GuestId is { } guest && guest != Guid.Empty
+            ? guest
+            : throw new RuleException(RuleCode.InvalidRequest, "Voyageur requis.");
+
+        // Renvoi : la demande existe déjà. Elle n'est rendue que si elle est
+        // bien à CE voyageur : un identifiant deviné n'apprend rien.
+        var existing = await db.ServiceRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == sourceId, ct);
+        if (existing is not null)
+        {
+            return existing.GuestId == guestId && existing.ReservationReference == StayReference.Key(reference)
+                ? (GuestRequestView.Of(existing), false)
+                : throw new RuleException(RuleCode.InvalidRequest, "Identifiant de demande déjà utilisé.");
+        }
+
+        var category = RequestRules.ParseCategory(body.Category);
+        var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse();
+        var request = ServiceRequest.Submit(stay, guestId, category, body.Message, clock.GetUtcNow(), sourceId);
+
+        var pending = await db.ServiceRequests.CountAsync(
+            r => r.ReservationReference == request.ReservationReference && r.Status == ServiceStatus.Pending, ct);
+        if (pending >= RequestRules.MaxPendingPerStay)
+        {
+            throw new RuleException(RuleCode.TooManyPendingRequests,
+                $"Ce séjour a déjà {RequestRules.MaxPendingPerStay} demandes en attente.");
+        }
+
+        db.ServiceRequests.Add(request);
+        await db.SaveChangesAsync(ct);
+        metrics.RequestCreated(category);
+        await NotifyAsync(request, RequestChange.Created);
+        return (GuestRequestView.Of(request), true);
+    }
+
     public Task<GuestRequestView> CancelAsync(Guid guestId, string reference, Guid requestId, CancellationToken ct)
     {
         var key = StayReference.Key(reference);

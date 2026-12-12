@@ -15,6 +15,12 @@ public static class AtooClaims
     /// <summary>Application qui a obtenu le jeton (<c>atoo-business</c>, <c>atoo-mobile</c>…).</summary>
     public const string AuthorizedParty = "azp";
 
+    /// <summary>Nom du compte ; pour un compte de service : <c>service-account-&lt;client&gt;</c>.</summary>
+    public const string PreferredUsername = "preferred_username";
+
+    /// <summary>Préfixe que Keycloak donne au compte d'un client en client_credentials.</summary>
+    public const string ServiceAccountPrefix = "service-account-";
+
     /// <summary>Rôles du realm, sous la forme <c>{"roles":["hotel-staff"]}</c>.</summary>
     public const string RealmAccess = "realm_access";
 
@@ -30,12 +36,13 @@ public static class AtooClaims
 }
 
 /// <summary>
-/// Les deux natures d'appelant. Deux périmètres disjoints : un voyageur n'a
-/// aucun droit hôtelier, un employé ne fait pas de demande au nom d'un voyageur.
+/// Les natures d'appelant. Périmètres disjoints : un voyageur n'a aucun droit
+/// hôtelier, un employé ne fait pas de demande au nom d'un voyageur.
 /// </summary>
 /// <remarks>
-/// Aucun autre service n'appelle celui-ci : les arrivées et départs lui
-/// parviennent par messages. Un jeton de compte de service est donc refusé.
+/// Un seul service appelle celui-ci : Communication (réceptionniste virtuel),
+/// sur les routes internes, avec son compte de service. Tout autre compte de
+/// service est refusé (voir <see cref="KeycloakOptions.ServiceApplications"/>).
 /// </remarks>
 public static class CallerKinds
 {
@@ -47,6 +54,9 @@ public static class CallerKinds
 
     /// <summary>Équipe ATOO, back-office (realm <c>business</c>, rôle <c>atoo-admin</c>) : carte de départ seulement.</summary>
     public const string Backoffice = "BACKOFFICE";
+
+    /// <summary>Compte de service autorisé (Communication) : routes internes seulement.</summary>
+    public const string Service = "SERVICE";
 }
 
 /// <summary>Rôles Keycloak attendus (atoo-infra, <c>keycloak/realms</c>).</summary>
@@ -83,6 +93,12 @@ public static class AtooPolicies
 
     /// <summary>Équipe ATOO qui lit les avis des voyageurs, tous hôtels (<c>platform.reservations.read</c>).</summary>
     public const string FeedbackRead = "atoo-feedback-read";
+
+    /// <summary>
+    /// Réceptionniste virtuel (service Communication) : lire la carte d'un
+    /// hôtel, créer une demande au nom du voyageur qui a appelé.
+    /// </summary>
+    public const string InternalReceptionist = "atoo-internal-receptionist";
 }
 
 /// <summary>

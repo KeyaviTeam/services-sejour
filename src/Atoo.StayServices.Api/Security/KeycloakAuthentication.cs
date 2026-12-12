@@ -87,7 +87,8 @@ public static class KeycloakAuthentication
                 .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformSettings)))
             .AddPolicy(AtooPolicies.FeedbackRead, p => p
                 .RequireClaim(AtooClaims.Kind, CallerKinds.Backoffice)
-                .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformReservationsRead)));
+                .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformReservationsRead)))
+            .AddPolicy(AtooPolicies.InternalReceptionist, p => p.RequireClaim(AtooClaims.Kind, CallerKinds.Service));
 
         return services;
     }
@@ -262,6 +263,18 @@ public static class KeycloakAuthentication
                 return "Application ou rôle non admis pour un voyageur.";
             }
             identity.AddClaim(new Claim(AtooClaims.Kind, CallerKinds.Guest));
+            return null;
+        }
+
+        // Compte de service : son nom DOIT correspondre au client qui a obtenu
+        // le jeton. Une personne nommée « service-account-… » n'obtient rien.
+        if (options.ServiceApplications.Contains(application, StringComparer.Ordinal))
+        {
+            if (principal.FindFirstValue(AtooClaims.PreferredUsername) != AtooClaims.ServiceAccountPrefix + application)
+            {
+                return "Jeton de service qui n'est pas celui du compte de service.";
+            }
+            identity.AddClaim(new Claim(AtooClaims.Kind, CallerKinds.Service));
             return null;
         }
 

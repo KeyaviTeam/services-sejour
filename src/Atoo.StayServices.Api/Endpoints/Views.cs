@@ -121,6 +121,25 @@ public sealed record ReservationFileView(IReadOnlyList<HotelRequestView> Request
 
 public sealed record SubmitRequestBody(string? Category, string? Message);
 
+/// <summary>
+/// Demande envoyée par le réceptionniste virtuel (route interne). <c>SourceId</c>
+/// est stable pour une même demande : un renvoi ne crée pas de doublon.
+/// </summary>
+public sealed record InternalRequestBody(Guid? SourceId, Guid? GuestId, string? Category, string? Message);
+
+/// <summary>
+/// Une ligne de la carte pour le réceptionniste virtuel. <c>Category</c> est la
+/// rubrique affichée (« Restauration »), <c>PriceKind</c> en majuscules (FIXED, FREE…).
+/// </summary>
+public sealed record InternalMenuLineView(
+    string Category, string Name, string? Description, string PriceKind, decimal? Price, string? AvailableFrom, string? AvailableTo)
+{
+    public static InternalMenuLineView Of(MenuItem i) => new(
+        i.Section, i.Name, i.Description, System.Text.Json.JsonNamingPolicy.SnakeCaseUpper.ConvertName(i.PriceKind.ToString()),
+        i.PriceKind == Domain.PriceKind.Free ? 0 : i.Price,
+        MenuRules.FormatTime(i.AvailableFrom), MenuRules.FormatTime(i.AvailableTo));
+}
+
 public sealed record AcceptRequestBody(string? Note, decimal? Amount, int? DelayMinutes, string? Assignee);
 
 public sealed record DeclineRequestBody(string? Note);

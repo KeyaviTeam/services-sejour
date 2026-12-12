@@ -43,13 +43,23 @@ public sealed class KeycloakOptions
     /// <summary>Applications du back-office ATOO (rôle <c>atoo-admin</c>).</summary>
     public string[] BackofficeApplications { get; set; } = ["atoo-backoffice"];
 
+    /// <summary>
+    /// Clients Keycloak des services autorisés sur les routes internes
+    /// (<c>communication-service</c>). Vide par défaut : aucun compte de
+    /// service n'entre tant qu'il n'est pas listé ici.
+    /// </summary>
+    public string[] ServiceApplications { get; set; } = [];
+
     internal bool IsValid() =>
         IsRealmUrl(BusinessIssuer)
         && IsRealmUrl(ClientIssuer)
         && !string.Equals(BusinessIssuer, ClientIssuer, StringComparison.Ordinal)
         && StaffApplications.Length > 0
         && GuestApplications.Length > 0
-        && StaffApplications.Concat(GuestApplications).Concat(BackofficeApplications).All(name => !string.IsNullOrWhiteSpace(name));
+        && StaffApplications.Concat(GuestApplications).Concat(BackofficeApplications).Concat(ServiceApplications).All(name => !string.IsNullOrWhiteSpace(name))
+        // Un même client ne peut pas être à la fois une appli et un service :
+        // sinon un jeton du personnel ouvrirait une route interne.
+        && !ServiceApplications.Intersect(StaffApplications.Concat(GuestApplications).Concat(BackofficeApplications), StringComparer.Ordinal).Any();
 
     // En HTTP, les clés du realm pourraient être remplacées en chemin : seul
     // le développement local (RequireHttpsMetadata = false) l'accepte. Vérifié

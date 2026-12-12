@@ -11,7 +11,9 @@ application `atoo-mobile`, rôle `client`. Employé : realm `business`,
 application `atoo-business`, rôle `hotel-staff`, et l'hôtel pour lequel il
 agit dans l'en-tête `X-Establishment-Id`. Équipe ATOO : realm `business`,
 application `atoo-backoffice`, rôle `atoo-admin` — **seulement** la carte de
-départ (section 6) ; ailleurs 403. Tout autre jeton (compte de service) : 401.
+départ (section 6) ; ailleurs 403. Un compte de service n'entre que s'il est
+listé dans `Atoo:Keycloak:ServiceApplications`, et seulement sur les routes
+internes (section 8) ; tout autre : 401.
 
 ## 1. Une demande
 
@@ -283,3 +285,19 @@ l'avis ; `establishmentId` est facultatif. Chaque avis : `reference`,
 du voyageur, ou `null`), `createdAt`, `updatedAt`, et ce que le service sait du
 séjour : `guestName`, `rooms`, `checkedInAt`, `checkOut` (vides si Hébergement
 ne les a pas envoyés), `presence` (`IN_HOUSE` ou `DEPARTED`).
+
+## 8. Réceptionniste virtuel (route interne, service Communication)
+
+Routes sous `/api/v1/internal/stay-services`, bloquées par la passerelle :
+appelées seulement sur le réseau des services, avec le jeton du compte de
+service `communication-service` (client_credentials, realm `business`).
+Le nom du compte (`preferred_username`) doit être
+`service-account-communication-service`. Ce compte n'ouvre aucune route du
+voyageur ni de l'hôtel (403).
+
+| Route | Rôle |
+| --- | --- |
+| `GET /establishments/{id}/menu` | La carte telle que le voyageur la verrait (services offerts et visibles) : `[{ category, name, description, priceKind, price, availableFrom, availableTo }]`. `category` est la rubrique affichée. Rien n'est créé pour un hôtel qui n'a jamais ouvert sa carte (liste vide). |
+| `POST /stays/{reference}/requests` `{ sourceId, guestId, category, message }` | Demande prise au téléphone, au nom du voyageur `guestId`. Mêmes règles qu'une demande écrite (séjour à lui, installé, 500 caractères, limite des demandes en attente). `201` créée ; `200` si `sourceId` a déjà servi pour ce même voyageur et ce séjour (renvoi, aucun doublon) ; `400 INVALID_REQUEST` s'il a servi ailleurs. |
+
+La réception voit la demande dans sa liste comme les autres, et la traite.

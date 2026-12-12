@@ -143,6 +143,25 @@ public sealed class MenuService(StayServicesDbContext db, StayDirectory stays, T
     }
 
     // =================================================================
+    // RÉCEPTIONNISTE VIRTUEL (service Communication)
+    // =================================================================
+
+    /// <summary>
+    /// Ce que le voyageur verrait sur la carte de l'hôtel : services offerts
+    /// et visibles seulement, sans rien de l'organisation interne (équipe,
+    /// prix suggéré). Lu par le réceptionniste virtuel pour répondre au téléphone.
+    /// </summary>
+    /// <remarks>Ne crée pas la carte d'un hôtel qui ne l'a jamais ouverte : rien n'est écrit ici.</remarks>
+    public async Task<IReadOnlyList<InternalMenuLineView>> MenuForReceptionistAsync(Guid hotelId, CancellationToken ct)
+    {
+        var items = await db.MenuItems.AsNoTracking()
+            .Where(i => i.EstablishmentId == hotelId && i.Offered)
+            .OrderBy(i => i.Position).ThenBy(i => i.CreatedAt)
+            .ToListAsync(ct);
+        return [.. items.Where(i => i.IsVisible).Select(InternalMenuLineView.Of)];
+    }
+
+    // =================================================================
     // ATOO : CARTE DE DÉPART
     // =================================================================
 
