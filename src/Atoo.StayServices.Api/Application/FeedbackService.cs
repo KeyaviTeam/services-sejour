@@ -62,6 +62,7 @@ public sealed class FeedbackService(
                 CheckedInAt = s == null ? null : s.CheckedInAt,
                 CheckOut = s == null ? null : s.CheckOut,
                 CheckedOutAt = s == null ? null : s.CheckedOutAt,
+                DepartureLapsed = s != null && s.DepartureLapsed,
             })
             .Take(MaxListed)
             .ToListAsync(ct);
@@ -69,8 +70,9 @@ public sealed class FeedbackService(
         return rows.Select(r => new BackofficeFeedbackView(
             r.ReservationReference, r.EstablishmentId, r.Rating, r.Comment, r.CreatedAt, r.UpdatedAt,
             r.GuestName, r.Rooms, r.CheckedInAt, r.CheckOut,
-            // Même règle que Stay.Presence ; un avis n'existe qu'après l'arrivée.
-            r.CheckedOutAt is not null ? StayPresence.Departed : StayPresence.InHouse)).ToList();
+            // Même règle que Stay.Presence (départ enregistré, ou heure de départ
+            // passée) ; un avis n'existe qu'après l'arrivée.
+            r.CheckedOutAt is not null || r.DepartureLapsed ? StayPresence.Departed : StayPresence.InHouse)).ToList();
     }
 
     /// <summary>L'avis du voyageur sur ce séjour, ou <c>null</c> s'il n'en a pas donné.</summary>

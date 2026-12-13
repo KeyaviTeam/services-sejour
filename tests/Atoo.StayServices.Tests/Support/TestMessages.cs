@@ -64,4 +64,37 @@ public static class TestMessages
         checkedOutAt = DateTimeOffset.UtcNow,
         establishment = new { name = "Hôtel de test", email = (string?)null },
     };
+
+    /// <summary>Contenu de <c>stay.departure_passed</c> v1 (atoo-contracts) : l'heure <paramref name="departureAt"/> est passée.</summary>
+    public static Dictionary<string, object?> DeparturePassed(Guid reservation, string reference, Guid hotel, Guid? guest, DateTimeOffset departureAt) => new()
+    {
+        ["reservationId"] = reservation,
+        ["reference"] = reference,
+        ["establishmentId"] = hotel,
+        ["clientSubject"] = guest,
+        ["checkOut"] = Day(departureAt),
+        ["departureAt"] = departureAt,
+        ["establishment"] = new { name = "Hôtel de test", email = (string?)null },
+    };
+
+    /// <summary>Contenu de <c>stay.extended</c> v1 (atoo-contracts) : nouvelle heure de départ <paramref name="departureAt"/>.</summary>
+    public static Dictionary<string, object?> Extended(
+        Guid reservation, string reference, Guid hotel, Guid? guest, DateTimeOffset departureAt, bool lateCheckout = false) => new()
+    {
+        ["reservationId"] = reservation,
+        ["reference"] = reference,
+        ["establishmentId"] = hotel,
+        ["clientSubject"] = guest,
+        ["checkOut"] = Day(departureAt),
+        ["departureAt"] = departureAt,
+        ["lateCheckout"] = lateCheckout,
+        ["addedNights"] = lateCheckout ? 0 : 1,
+        ["addedAmount"] = 25000,
+        ["totalAmount"] = 75000,
+        ["currency"] = "XOF",
+        ["establishment"] = new { name = "Hôtel de test", email = (string?)null },
+    };
+
+    private static string Day(DateTimeOffset instant) =>
+        DateOnly.FromDateTime(instant.UtcDateTime).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }

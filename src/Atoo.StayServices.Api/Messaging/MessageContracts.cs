@@ -72,6 +72,38 @@ internal sealed record StayCheckedOutV1(
     public StayCheckedOut ToFact() => new(ReservationId, Reference, EstablishmentId, ClientSubject, CheckedOutAt);
 }
 
+/// <summary>
+/// <c>stay.departure_passed</c> v1 : l'heure de départ est passée sans départ
+/// enregistré. Le séjour est fini pour le voyageur ; la réception doit encore
+/// valider le départ (<c>stay.checked_out</c> suivra).
+/// </summary>
+internal sealed record StayDeparturePassedV1(
+    Guid ReservationId,
+    string Reference,
+    Guid EstablishmentId,
+    Guid? ClientSubject,
+    DateOnly CheckOut,
+    DateTimeOffset DepartureAt)
+{
+    public StayDeparturePassed ToFact() => new(ReservationId, Reference, EstablishmentId, ClientSubject, CheckOut, DepartureAt);
+}
+
+/// <summary>
+/// <c>stay.extended</c> v1 : le séjour est prolongé (départ tardif ou nuits
+/// de plus). Seuls les nouveaux jour et heure de départ servent ici ; les
+/// montants sont l'affaire de la facturation.
+/// </summary>
+internal sealed record StayExtendedV1(
+    Guid ReservationId,
+    string Reference,
+    Guid EstablishmentId,
+    Guid? ClientSubject,
+    DateOnly CheckOut,
+    DateTimeOffset DepartureAt)
+{
+    public StayExtended ToFact() => new(ReservationId, Reference, EstablishmentId, ClientSubject, CheckOut, DepartureAt);
+}
+
 /// <summary><c>staff.access.updated</c> v1 : l'état complet des droits d'une personne sur un hôtel.</summary>
 internal sealed record StaffAccessUpdatedV1(Guid EstablishmentId, Guid Subject, bool Owner, string[] Permissions, bool Revoked, long Revision)
 {

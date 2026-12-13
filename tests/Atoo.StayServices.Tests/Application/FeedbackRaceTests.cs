@@ -6,6 +6,7 @@ using Atoo.StayServices.Api.Stays;
 using Atoo.StayServices.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Atoo.StayServices.Tests.Application;
 
@@ -42,9 +43,11 @@ public sealed class FeedbackRaceTests(PostgresFixture database)
         // Un séjour en cours, enregistré comme le ferait le message d'arrivée.
         var guestId = Guid.NewGuid();
         var stay = new StayContext($"ATOO-{Guid.NewGuid():N}"[..20].ToUpperInvariant(), Guid.NewGuid(), "Awa Traoré", "204", StayPresence.InHouse);
+        using var metrics = new TestMetrics();
         await using (var setup = database.NewContext())
         {
-            await new StayEventService(setup).ApplyAsync(new StayCheckedIn(
+            var events = new StayEventService(setup, TimeProvider.System, new RecordingNotifier(), metrics.Metrics, NullLogger<StayEventService>.Instance);
+            await events.ApplyAsync(new StayCheckedIn(
                 Guid.NewGuid(), stay.Reference, stay.EstablishmentId, guestId, stay.GuestName, ["204"],
                 DateTimeOffset.UtcNow, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2)), DateTimeOffset.UtcNow), CancellationToken.None);
         }
@@ -53,7 +56,6 @@ public sealed class FeedbackRaceTests(PostgresFixture database)
         DatabaseSetup.Configure(options, database.ConnectionString);
         options.AddInterceptors(new CompetingFeedback(database, stay));
         await using var db = new StayServicesDbContext(options.Options);
-        using var metrics = new TestMetrics();
         var service = new FeedbackService(db, new StayDirectory(db), TimeProvider.System, metrics.Metrics);
 
         var saved = await service.RateAsync(guestId, stay.Reference, new RateStayBody(5, "Parfait"), CancellationToken.None);

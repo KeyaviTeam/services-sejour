@@ -477,6 +477,27 @@ public sealed class ServiceRequest
         ClosedAt = now;
     }
 
+    /// <summary>
+    /// Le séjour est fini pour le voyageur (heure de départ passée, ou départ
+    /// enregistré) : la demande encore ouverte est annulée par le système,
+    /// quel que soit son état (en attente, acceptée, en cours). La réception
+    /// la voit « annulée ». Rien n'est facturé : seule une demande terminée
+    /// part à la facture.
+    /// </summary>
+    /// <returns>Faux si la demande était déjà close (terminée, refusée, annulée) : rien ne change.</returns>
+    public bool CancelAtStayEnd(DateTimeOffset now)
+    {
+        if (!IsOpen)
+        {
+            return false;
+        }
+        AwaitingGuestApproval = false;
+        Status = ServiceStatus.Cancelled;
+        CancelledAt = now;
+        ClosedAt = now;
+        return true;
+    }
+
     /// <summary>Confie la demande à quelqu'un de l'équipe (<c>null</c> : plus personne), tant qu'elle est ouverte.</summary>
     public void AssignTo(string? assignee)
     {

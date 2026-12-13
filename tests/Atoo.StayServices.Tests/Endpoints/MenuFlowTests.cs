@@ -141,6 +141,28 @@ public sealed class MenuFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Apres_l_heure_de_depart_plus_de_commande_et_une_prolongation_les_rouvre()
+    {
+        var stay = new StayScenario(_api);
+        var (_, water) = await PriceBreakfastAndWaterAsync(stay, ManagerOf(stay));
+        var body = new { items = new[] { new { menuItemId = water.Id, quantity = 1 } }, expectedTotal = 1000 };
+        var departure = _api.Clock.GetUtcNow().AddHours(-1);
+
+        // Heure de départ passée (message d'Hébergement) : la commande est refusée.
+        await _api.PublishAsync("stay.departure_passed",
+            TestMessages.DeparturePassed(stay.ReservationId, stay.Reference, stay.HotelId, stay.GuestId, departure));
+        var refused = await OrderAsync(stay, body);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("STAY_NOT_IN_HOUSE", await refused.ProblemCodeAsync());
+        Assert.Empty(await stay.HotelListAsync());
+
+        // L'hôtel prolonge : le voyageur commande de nouveau.
+        await _api.PublishAsync("stay.extended",
+            TestMessages.Extended(stay.ReservationId, stay.Reference, stay.HotelId, stay.GuestId, departure.AddDays(1)));
+        Assert.Equal(HttpStatusCode.Created, (await OrderAsync(stay, body)).StatusCode);
+    }
+
+    [Fact]
     public async Task Une_commande_dont_le_total_a_change_est_refusee_sans_rien_creer()
     {
         var stay = new StayScenario(_api);

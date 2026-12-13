@@ -4,7 +4,8 @@ namespace Atoo.StayServices.Api.Domain;
 
 /// <summary>
 /// Copie locale d'un séjour, tenue à jour par les messages du service
-/// Hébergement (<c>stay.checked_in</c>, <c>stay.checked_out</c>). Le service
+/// Hébergement (<c>stay.checked_in</c>, <c>stay.checked_out</c>,
+/// <c>stay.departure_passed</c>, <c>stay.extended</c>). Le service
 /// n'appelle plus personne pour savoir si un voyageur est à l'hôtel : il le
 /// lit ici.
 /// </summary>
@@ -19,6 +20,16 @@ namespace Atoo.StayServices.Api.Domain;
 /// <b>Corrections.</b> Une nouvelle arrivée pour la même réservation (chambre
 /// changée) remplace la précédente si elle est plus récente
 /// (<see cref="CheckInEventAt"/>) ; une plus ancienne, livrée en retard, est ignorée.
+/// </para>
+/// <para>
+/// <b>Heure de départ passée, prolongation.</b> Quand l'heure de départ est
+/// passée sans départ enregistré, le séjour est fini pour le voyageur
+/// (<see cref="DepartureLapsed"/>) ; une prolongation le rouvre jusqu'à la
+/// nouvelle heure. Les deux messages portent l'heure de départ
+/// (<see cref="DepartureAt"/>) : c'est elle qui les ordonne. Un message qui
+/// parle d'une heure plus ancienne que celle déjà connue est un renvoi
+/// tardif, ignoré. Un départ enregistré (<see cref="CheckedOutAt"/>) reste
+/// définitif : aucune prolongation ne le rouvre.
 /// </para>
 /// </remarks>
 public sealed class Stay
@@ -56,16 +67,36 @@ public sealed class Stay
     public DateTimeOffset? CheckInEventAt { get; private set; }
 
     /// <summary>
+    /// Dernière heure de départ connue (<c>departureAt</c> de
+    /// <c>stay.departure_passed</c> ou de <c>stay.extended</c>) ; <c>null</c>
+    /// tant qu'aucun de ces messages n'est arrivé.
+    /// </summary>
+    public DateTimeOffset? DepartureAt { get; private set; }
+
+    /// <summary>
+    /// Vrai : l'heure <see cref="DepartureAt"/> est passée sans départ
+    /// enregistré. Le séjour est fini pour le voyageur (plus de demandes) ;
+    /// une prolongation le remet à faux.
+    /// </summary>
+    public bool DepartureLapsed { get; private set; }
+
+    /// <summary>
     /// Version de ligne (xmin) : deux messages du même séjour traités au même
     /// instant ne s'écrasent pas ; le second échoue, est remis en file et
     /// rejoué sur l'état à jour.
     /// </summary>
     public uint Version { get; private set; }
 
+    /// <remarks>
+    /// Heure de départ passée AVANT toute arrivée connue (messages livrés
+    /// dans le désordre) : encore « pas arrivé » ; l'arrivée reçue ensuite
+    /// donne « parti », jamais « à l'hôtel ».
+    /// </remarks>
     public StayPresence Presence =>
         CheckedOutAt is not null ? StayPresence.Departed
-        : CheckedInAt is not null ? StayPresence.InHouse
-        : StayPresence.NotArrived;
+        : CheckedInAt is null ? StayPresence.NotArrived
+        : DepartureLapsed ? StayPresence.Departed
+        : StayPresence.InHouse;
 
     public StayContext ToContext() => new(Reference, EstablishmentId, GuestName, Rooms, Presence);
 
@@ -96,7 +127,9 @@ public sealed class Stay
         GuestName = guestName;
         Rooms = rooms;
         CheckedInAt = checkedInAt;
-        CheckOut = checkOut;
+        // Une prolongation déjà reçue a reculé le jour de départ : une arrivée
+        // (corrigée, ou livrée en retard) ne le ramène pas en arrière.
+        CheckOut = DepartureAt is not null && CheckOut is { } known && known > checkOut ? known : checkOut;
         CheckInEventAt = occurredAt;
     }
 
@@ -110,5 +143,44 @@ public sealed class Stay
         // Le compte n'est repris que si l'arrivée n'est pas encore connue.
         GuestId ??= guestId;
         CheckedOutAt = checkedOutAt;
+    }
+
+    /// <summary>
+    /// L'heure de départ <paramref name="departureAt"/> est passée sans départ
+    /// enregistré : le séjour est fini pour le voyageur.
+    /// </summary>
+    /// <returns>Faux si le message est ignoré (heure plus ancienne qu'une prolongation déjà reçue).</returns>
+    public bool DepartureHasPassed(Guid? guestId, DateOnly checkOut, DateTimeOffset departureAt)
+    {
+        if (DepartureAt is { } known && departureAt < known)
+        {
+            return false;
+        }
+        GuestId ??= guestId;
+        CheckOut ??= checkOut;
+        DepartureAt = departureAt;
+        DepartureLapsed = true;
+        return true;
+    }
+
+    /// <summary>
+    /// L'hôtel prolonge le séjour (départ tardif ou nuits de plus) : il
+    /// redevient ouvert jusqu'à la nouvelle heure de départ.
+    /// </summary>
+    /// <returns>
+    /// Faux si le message est ignoré : départ déjà enregistré (définitif), ou
+    /// heure qui n'est pas plus tardive que celle déjà connue (renvoi tardif).
+    /// </returns>
+    public bool Extend(Guid? guestId, DateOnly checkOut, DateTimeOffset departureAt)
+    {
+        if (CheckedOutAt is not null || (DepartureAt is { } known && departureAt <= known))
+        {
+            return false;
+        }
+        GuestId ??= guestId;
+        CheckOut = checkOut;
+        DepartureAt = departureAt;
+        DepartureLapsed = false;
+        return true;
     }
 }

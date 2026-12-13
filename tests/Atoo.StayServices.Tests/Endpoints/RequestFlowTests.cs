@@ -273,7 +273,7 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
-    public async Task Apres_le_depart_plus_de_demande_mais_la_reception_termine_celles_en_cours()
+    public async Task Apres_le_depart_plus_de_demande_et_celles_encore_ouvertes_sont_annulees()
     {
         var stay = new StayScenario(_api);
         var request = await stay.SubmittedAsync();
@@ -283,10 +283,11 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("STAY_NOT_IN_HOUSE", await refused.ProblemCodeAsync());
 
-        // Lister et traiter ne dépendent pas de la présence du voyageur.
-        Assert.Single(await stay.GuestListAsync());
-        Assert.Single(await stay.HotelListAsync());
-        Assert.Equal(HttpStatusCode.OK, (await stay.HotelAsync("accept", request.PublicId)).StatusCode);
+        // Les demandes restent lisibles des deux côtés, mais la demande encore
+        // ouverte est annulée par la fin du séjour : plus rien à traiter.
+        Assert.Equal(ServiceStatus.Cancelled, Assert.Single(await stay.GuestListAsync()).Status);
+        Assert.Equal(ServiceStatus.Cancelled, Assert.Single(await stay.HotelListAsync()).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await stay.HotelAsync("accept", request.PublicId)).StatusCode);
     }
 
     [Fact]

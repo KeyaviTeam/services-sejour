@@ -577,6 +577,14 @@ namespace Atoo.StayServices.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("checked_out_at");
 
+                    b.Property<DateTimeOffset?>("DepartureAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("departure_at");
+
+                    b.Property<bool>("DepartureLapsed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("departure_lapsed");
+
                     b.Property<Guid>("EstablishmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("establishment_id");

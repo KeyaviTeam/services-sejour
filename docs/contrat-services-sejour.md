@@ -81,6 +81,14 @@ Règles :
 - L'arrivée et le départ viennent des messages d'Hébergement
   (`stay.checked_in`, `stay.checked_out`) : ils prennent effet en quelques
   instants, sans appel entre services.
+- Heure de départ passée (`stay.departure_passed`) ou départ enregistré
+  (`stay.checked_out`) : le séjour est fini pour le voyageur
+  (`STAY_NOT_IN_HOUSE` pour une demande, une commande ou la carte ; l'avis
+  reste possible). Ses demandes encore ouvertes (en attente, acceptées, en
+  cours) passent à `CANCELLED`, annoncées en direct (`ServiceRequestUpdated`,
+  changement `Cancelled`) ; les demandes terminées ou refusées ne bougent
+  pas. Une prolongation (`stay.extended`) rouvre le séjour jusqu'à la
+  nouvelle heure de départ, sauf après un départ enregistré (définitif).
 
 ## 3. Routes de l'hôtel (jeton du realm `business`, permission `stay.requests`)
 

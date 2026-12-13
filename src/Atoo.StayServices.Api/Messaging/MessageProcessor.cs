@@ -43,6 +43,8 @@ public sealed class MessageProcessor(StayServicesDbContext db, StaffAccessServic
         ["backoffice.access.updated"] = (1, (m, ct) => Checked(() => backoffice.ApplyAsync(MessageData.Read<BackofficeAccessUpdatedV1>(m).ToFact(), ct))),
         ["stay.checked_in"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayCheckedInV1>(m).ToFact(m), ct))),
         ["stay.checked_out"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayCheckedOutV1>(m).ToFact(), ct))),
+        ["stay.departure_passed"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayDeparturePassedV1>(m).ToFact(), ct))),
+        ["stay.extended"] = (1, (m, ct) => Checked(() => stays.ApplyAsync(MessageData.Read<StayExtendedV1>(m).ToFact(), ct))),
     };
 
     /// <summary>Un contenu refusé par les vérifications (<see cref="ArgumentException"/>) rend le message inutilisable : file d'erreur.</summary>
@@ -81,6 +83,9 @@ public sealed class MessageProcessor(StayServicesDbContext db, StaffAccessServic
 
         await handler.Handle(envelope, ct);
         await transaction.CommitAsync(ct);
+        // Fin de séjour : les demandes annulées ne sont annoncées qu'une fois
+        // l'annulation enregistrée (rien à faire pour les autres messages).
+        await stays.NotifyCancelledAsync();
         return MessageOutcome.Processed;
     }
 }
