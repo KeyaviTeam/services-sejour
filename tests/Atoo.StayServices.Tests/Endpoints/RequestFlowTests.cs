@@ -52,6 +52,41 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
+    public async Task La_reception_saisit_une_demande_pour_un_client_installe()
+    {
+        var stay = new StayScenario(_api);
+
+        var response = await stay.Reception.PostAsJsonAsync($"{StayScenario.Prefix}/hotel/requests",
+            new { reference = stay.Reference, category = "HOUSEKEEPING", message = "  Oreiller en plus (appel du client)  ", assignee = "Koffi" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.ReadAsync<HotelRequestView>();
+        Assert.Equal(ServiceStatus.Pending, created.Status);
+        Assert.Equal("Oreiller en plus (appel du client)", created.Message);
+        Assert.Equal("Koffi", created.Assignee);
+        Assert.Equal(HotelRequestView.FromDesk, created.Source);
+        Assert.Equal(created.PublicId, Assert.Single(await stay.HotelListAsync()).PublicId);
+        // Le client la retrouve dans son appli.
+        Assert.Equal(created.PublicId, Assert.Single(await stay.GuestListAsync()).PublicId);
+    }
+
+    [Fact]
+    public async Task La_reception_ne_saisit_rien_pour_un_client_pas_arrive_ni_pour_un_autre_hotel()
+    {
+        var expected = new StayScenario(_api, StayPresence.NotArrived);
+        var notYet = await expected.Reception.PostAsJsonAsync($"{StayScenario.Prefix}/hotel/requests",
+            new { reference = expected.Reference, category = "HOUSEKEEPING", message = "Serviettes" });
+        Assert.Equal(HttpStatusCode.Conflict, notYet.StatusCode);
+
+        var stay = new StayScenario(_api);
+        var other = new StayScenario(_api);
+        var elsewhere = await other.Reception.PostAsJsonAsync($"{StayScenario.Prefix}/hotel/requests",
+            new { reference = stay.Reference, category = "HOUSEKEEPING", message = "Serviettes" });
+        Assert.Equal(HttpStatusCode.Conflict, elsewhere.StatusCode);
+        Assert.Empty(await stay.HotelListAsync());
+    }
+
+    [Fact]
     public async Task Rubriques_et_statuts_s_ecrivent_comme_les_applications_les_lisent()
     {
         var stay = new StayScenario(_api);

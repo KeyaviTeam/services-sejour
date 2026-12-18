@@ -280,6 +280,43 @@ public sealed partial class StayRequestService(
     // HÔTEL
     // =================================================================
 
+    /// <summary>
+    /// La réception saisit une demande pour un client installé (il a appelé ou
+    /// est passé au comptoir). Elle suit ensuite le même chemin qu'une demande
+    /// faite dans l'appli ; le client la voit dans l'appli s'il en a une.
+    /// </summary>
+    public async Task<HotelRequestView> SubmitForHotelAsync(Guid hotelId, Guid employeeId, string reference, HotelSubmitRequestBody body, CancellationToken ct)
+    {
+        var category = RequestRules.ParseCategory(body.Category);
+        var found = await stays.FindForHotelAsync(reference, hotelId, ct)
+            ?? throw new RuleException(RuleCode.StayNotInHouse, "Ce séjour n'est pas à l'hôtel : enregistrez d'abord l'arrivée du client.");
+        if (found.Context.Presence != StayPresence.InHouse)
+        {
+            throw new RuleException(RuleCode.StayNotInHouse, "Ce client n'est pas installé à l'hôtel : enregistrez d'abord son arrivée.");
+        }
+        // Sans compte voyageur (réservation au comptoir) : la demande n'appartient à aucun compte de l'appli.
+        var request = ServiceRequest.Submit(found.Context, found.GuestId ?? Guid.Empty, category, body.Message, clock.GetUtcNow());
+        request.EnteredAtDesk(employeeId);
+        if (body.Assignee is not null)
+        {
+            request.AssignTo(body.Assignee);
+        }
+
+        var pending = await db.ServiceRequests.CountAsync(
+            r => r.ReservationReference == request.ReservationReference && r.Status == ServiceStatus.Pending, ct);
+        if (pending >= RequestRules.MaxPendingPerStay)
+        {
+            throw new RuleException(RuleCode.TooManyPendingRequests,
+                $"Ce séjour a déjà {RequestRules.MaxPendingPerStay} demandes en attente.");
+        }
+
+        db.ServiceRequests.Add(request);
+        await db.SaveChangesAsync(ct);
+        metrics.RequestCreated(category);
+        await NotifyAsync(request, RequestChange.Created);
+        return HotelRequestView.Of(request);
+    }
+
     public async Task<IReadOnlyList<HotelRequestView>> ListForHotelAsync(Guid hotelId, CancellationToken ct)
     {
         var since = clock.GetUtcNow() - RecentlyClosed;

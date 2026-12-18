@@ -157,6 +157,15 @@ public static class StayServiceEndpoints
         hotel.MapGet("/requests", (HttpContext http, StayRequestService requests, CancellationToken ct) =>
             requests.ListForHotelAsync(CallerIdentity.RequireHotelId(http), ct));
 
+        hotel.MapPost("/requests", async (
+            HotelSubmitRequestBody? body, ClaimsPrincipal user, HttpContext http, StayRequestService requests, CancellationToken ct) =>
+        {
+            var request = body ?? throw new RuleException(RuleCode.InvalidRequest, "Demande requise.");
+            var created = await requests.SubmitForHotelAsync(CallerIdentity.RequireHotelId(http), CallerIdentity.RequireSubjectId(user),
+                RequestGuards.ValidReference(request.Reference ?? string.Empty), request, ct);
+            return Results.Created($"{http.Request.Path}/{created.PublicId}", created);
+        });
+
         hotel.MapGet("/reservations/{reference}", (string reference, HttpContext http, StayRequestService requests, CancellationToken ct) =>
             requests.FileAsync(CallerIdentity.RequireHotelId(http), RequestGuards.ValidReference(reference), ct));
 

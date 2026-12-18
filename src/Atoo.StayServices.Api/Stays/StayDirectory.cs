@@ -26,6 +26,20 @@ public sealed class StayDirectory(StayServicesDbContext db)
             .SingleOrDefaultAsync(s => s.Reference == key && s.GuestId == guestId, ct);
         return stay?.ToContext();
     }
+
+    /// <summary>
+    /// Le séjour <paramref name="reference"/> vu par son hôtel : la réception
+    /// saisit une demande pour un client installé (au téléphone, au comptoir),
+    /// qu'il ait l'appli ou non (<c>GuestId</c> vide).
+    /// </summary>
+    /// <returns><c>null</c> si ce séjour est inconnu ou d'un autre hôtel.</returns>
+    public async Task<(StayContext Context, Guid? GuestId)?> FindForHotelAsync(string reference, Guid hotelId, CancellationToken ct)
+    {
+        var key = StayReference.Key(reference);
+        var stay = await db.Stays.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.Reference == key && s.EstablishmentId == hotelId, ct);
+        return stay is null ? null : (stay.ToContext(), stay.GuestId);
+    }
 }
 
 /// <summary>Format des références de réservation acceptées en entrée.</summary>

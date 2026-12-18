@@ -199,6 +199,12 @@ public sealed class ServiceRequest
 
     public RequestOrigin Origin { get; private set; }
 
+    /// <summary>Employé qui a saisi la demande à la réception ; vide quand le voyageur l'a faite dans l'appli.</summary>
+    public Guid? CreatedByEmployeeId { get; private set; }
+
+    /// <summary>La réception a saisi cette demande pour le client (au téléphone, au comptoir).</summary>
+    public void EnteredAtDesk(Guid employeeId) => CreatedByEmployeeId = employeeId;
+
     /// <summary>Services commandés sur la carte, avec leur prix figé ; vide pour une demande libre.</summary>
     public List<ServiceRequestLine> Lines { get; private set; } = [];
 

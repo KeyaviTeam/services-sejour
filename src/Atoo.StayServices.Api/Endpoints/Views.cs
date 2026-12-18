@@ -77,15 +77,15 @@ public sealed record HotelRequestView(
     bool AwaitingGuestApproval,
     BillingStatus BillingStatus)
 {
-    /// <summary>
-    /// Toutes les demandes viennent de l'application pour l'instant. « DESK »
-    /// (saisie au comptoir) arrivera plus tard.
-    /// </summary>
+    /// <summary>Demande faite par le voyageur dans l'application.</summary>
     public const string FromApp = "APP";
+
+    /// <summary>Demande saisie par la réception (téléphone, comptoir).</summary>
+    public const string FromDesk = "DESK";
 
     public static HotelRequestView Of(ServiceRequest r) => new(
         r.Id, r.ReservationReference, r.Category, RequestRules.LabelOf(r.Category), r.Message, r.Status, r.RoomNumber,
-        r.GuestName, r.HotelNote, r.Amount, RequestRules.Currency, r.DelayMinutes, r.Assignee, FromApp, r.CreatedAt,
+        r.GuestName, r.HotelNote, r.Amount, RequestRules.Currency, r.DelayMinutes, r.Assignee, r.CreatedByEmployeeId is null ? FromApp : FromDesk, r.CreatedAt,
         r.AcceptedAt, r.StartedAt, r.DoneAt, r.DeclinedAt, r.CancelledAt, r.Origin, RequestLineView.Of(r), r.GuestNote,
         r.RequestedFor, r.AwaitingGuestApproval, r.BillingStatus);
 }
@@ -166,6 +166,9 @@ public sealed record ReservationFileView(IReadOnlyList<HotelRequestView> Request
 // domaine qui dit ce qui manque, avec un code clair.
 
 public sealed record SubmitRequestBody(string? Category, string? Message);
+
+/// <summary>Demande saisie par la réception pour un séjour : catégorie, texte, et la personne qui s'en charge (facultatif).</summary>
+public sealed record HotelSubmitRequestBody(string? Reference, string? Category, string? Message, string? Assignee);
 
 /// <summary>
 /// Demande envoyée par le réceptionniste virtuel (route interne). <c>SourceId</c>
