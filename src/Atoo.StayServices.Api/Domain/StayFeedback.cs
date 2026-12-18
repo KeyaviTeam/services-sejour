@@ -11,6 +11,18 @@ public sealed class StayFeedback
     public const int MinRating = 1;
     public const int MaxRating = 5;
     public const int CommentMaxLength = 500;
+    public const int MaxTags = 6;
+
+    /// <summary>
+    /// Les points que le voyageur peut cocher, en codes stables : les fronts
+    /// les traduisent en libellés. Ajouter un code ici (et dans
+    /// atoo-contracts) ne casse aucun front : un code inconnu y est ignoré.
+    /// </summary>
+    public static readonly IReadOnlySet<string> KnownTags = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "accueil", "proprete", "confort", "calme", "emplacement", "rapport_qualite_prix",
+        "bruit", "equipements", "attente", "prix",
+    };
 
     private StayFeedback()
     {
@@ -22,6 +34,9 @@ public sealed class StayFeedback
     public Guid GuestId { get; private set; }
     public int Rating { get; private set; }
     public string? Comment { get; private set; }
+
+    /// <summary>Points cochés (codes de <see cref="KnownTags"/>), sans doublon, dans l'ordre d'envoi.</summary>
+    public List<string> Tags { get; private set; } = [];
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
@@ -33,7 +48,8 @@ public sealed class StayFeedback
         "Vous pourrez donner votre avis une fois arrivé à l'établissement.");
 
     /// <summary>Premier avis sur ce séjour.</summary>
-    public static StayFeedback Create(StayContext stay, Guid guestId, int rating, string? comment, DateTimeOffset now)
+    public static StayFeedback Create(
+        StayContext stay, Guid guestId, int rating, string? comment, DateTimeOffset now, IReadOnlyList<string>? tags = null)
     {
         var feedback = new StayFeedback
         {
@@ -43,7 +59,7 @@ public sealed class StayFeedback
             GuestId = guestId,
             CreatedAt = now,
         };
-        feedback.Rate(stay, rating, comment, now);
+        feedback.Rate(stay, rating, comment, now, tags);
         return feedback;
     }
 
@@ -51,7 +67,7 @@ public sealed class StayFeedback
     /// Note le séjour, à partir de l'arrivée (pendant le séjour ou après le
     /// départ) : avant, il n'y a rien à juger.
     /// </summary>
-    public void Rate(StayContext stay, int rating, string? comment, DateTimeOffset now)
+    public void Rate(StayContext stay, int rating, string? comment, DateTimeOffset now, IReadOnlyList<string>? tags = null)
     {
         if (stay.Presence == StayPresence.NotArrived)
         {
@@ -70,8 +86,35 @@ public sealed class StayFeedback
                 $"Votre commentaire ne doit pas dépasser {CommentMaxLength} caractères.");
         }
 
+        var points = CleanTags(tags);
+
         Rating = rating;
         Comment = text;
+        Tags = points;
         UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Codes connus seulement, sans doublon, 6 au plus. Un code inconnu est
+    /// refusé : il viendrait d'un front plus récent que le service, mieux vaut
+    /// le dire que le perdre.
+    /// </summary>
+    private static List<string> CleanTags(IReadOnlyList<string>? tags)
+    {
+        if (tags is null || tags.Count == 0)
+        {
+            return [];
+        }
+        var points = tags.Select(t => t?.Trim() ?? string.Empty).Distinct(StringComparer.Ordinal).ToList();
+        var unknown = points.FirstOrDefault(t => !KnownTags.Contains(t));
+        if (unknown is not null)
+        {
+            throw new RuleException(RuleCode.InvalidTag, $"Point inconnu : « {unknown} ».");
+        }
+        if (points.Count > MaxTags)
+        {
+            throw new RuleException(RuleCode.InvalidTag, $"{MaxTags} points au plus.");
+        }
+        return points;
     }
 }

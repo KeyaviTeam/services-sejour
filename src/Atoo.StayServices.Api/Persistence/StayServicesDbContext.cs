@@ -176,6 +176,8 @@ internal sealed class StayFeedbackConfiguration : IEntityTypeConfiguration<StayF
         feedback.HasKey(f => f.Id);
         feedback.Property(f => f.ReservationReference).HasMaxLength(64);
         feedback.Property(f => f.Comment).HasMaxLength(StayFeedback.CommentMaxLength);
+        // Tableau text[] de PostgreSQL ; vide pour les avis d'avant.
+        feedback.Property(f => f.Tags).HasDefaultValueSql("'{}'::text[]");
         feedback.Property(f => f.Version).IsRowVersion();
 
         // Un seul avis par séjour, même si le voyageur l'envoie depuis deux

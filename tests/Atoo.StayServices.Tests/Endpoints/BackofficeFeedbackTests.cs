@@ -56,6 +56,90 @@ public sealed class BackofficeFeedbackTests(PostgresFixture database) : IDisposa
         Assert.Equal(StayPresence.Departed, parti.Presence);
     }
 
+    private const string Reviews = $"{StayScenario.Prefix}/backoffice/reviews";
+    private static readonly string[] NoisyTags = ["bruit", "equipements"];
+    private static readonly string[] UnknownTags = ["piscine_geante"];
+
+    [Fact]
+    public async Task La_liste_v1_est_groupee_avec_les_points_a_part()
+    {
+        var stay = new StayScenario(_api);
+        Assert.Equal(HttpStatusCode.OK, (await stay.Guest.PutAsJsonAsync($"{stay.GuestRoute()}/feedback",
+            new { rating = 2, comment = "La clim fait du bruit", tags = NoisyTags })).StatusCode);
+        var agent = await AgentAsync(ReadReservations);
+
+        var page = await (await agent.GetAsync($"{Reviews}?establishmentId={stay.HotelId}")).ReadAsync<PageView<StayReviewView>>();
+
+        Assert.Equal(1, page.Total);
+        Assert.Null(page.NextCursor);
+        var review = Assert.Single(page.Items);
+        Assert.Equal(["bruit", "equipements"], review.Tags);
+        Assert.Equal("La clim fait du bruit", review.Comment);
+        Assert.Equal(ReviewMoment.During, review.Moment);
+        Assert.Equal(stay.Reference, review.Reservation.Reference);
+        Assert.Equal(StayPresence.InHouse, review.Reservation.Presence);
+        Assert.Equal(stay.HotelId, review.Establishment.Id);
+        Assert.Equal("Awa Traoré", review.Guest.DisplayName);
+
+        // Le voyageur relit son avis avec ses points.
+        var mine = await (await stay.Guest.GetAsync($"{stay.GuestRoute()}/feedback")).ReadAsync<FeedbackView>();
+        Assert.Equal(["bruit", "equipements"], mine.Tags);
+    }
+
+    [Fact]
+    public async Task La_liste_v1_se_lit_page_par_page()
+    {
+        var first = new StayScenario(_api);
+        var second = new StayScenario(_api, hotelId: first.HotelId);
+        await RateAsync(first, 4, null);
+        _api.Clock.Advance(TimeSpan.FromMinutes(1));
+        await RateAsync(second, 5, null);
+        var agent = await AgentAsync(ReadReservations);
+
+        var one = await (await agent.GetAsync($"{Reviews}?establishmentId={first.HotelId}&limit=1")).ReadAsync<PageView<StayReviewView>>();
+        Assert.Equal(2, one.Total);
+        Assert.Equal(second.Reference, Assert.Single(one.Items).Reservation.Reference);
+        Assert.NotNull(one.NextCursor);
+
+        var two = await (await agent.GetAsync($"{Reviews}?establishmentId={first.HotelId}&limit=1&cursor={one.NextCursor}")).ReadAsync<PageView<StayReviewView>>();
+        Assert.Equal(first.Reference, Assert.Single(two.Items).Reservation.Reference);
+        Assert.Null(two.NextCursor);
+    }
+
+    [Theory]
+    [InlineData("?limit=0")]
+    [InlineData("?limit=1001")]
+    [InlineData("?cursor=pas-un-curseur")]
+    [InlineData("?cursor=bzotMQ")]
+    public async Task Une_page_ou_un_curseur_invalide_est_refuse(string query)
+    {
+        var agent = await AgentAsync(ReadReservations);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await agent.GetAsync(Reviews + query)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Un_point_inconnu_est_refuse_a_l_envoi()
+    {
+        var stay = new StayScenario(_api);
+
+        var response = await stay.Guest.PutAsJsonAsync($"{stay.GuestRoute()}/feedback", new { rating = 4, tags = UnknownTags });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task La_liste_v1_garde_les_memes_droits()
+    {
+        var stay = new StayScenario(_api);
+        var other = await AgentAsync(OtherPermissions);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().GetAsync(Reviews)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stay.Guest.GetAsync(Reviews)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stay.Reception.GetAsync(Reviews)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(Reviews)).StatusCode);
+    }
+
     [Fact]
     public async Task Le_filtre_par_hotel_et_la_periode_sont_respectes()
     {

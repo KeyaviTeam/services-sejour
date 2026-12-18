@@ -39,6 +39,9 @@ public enum RuleCode
     InvalidRating,
     CommentTooLong,
 
+    /// <summary>Point coché inconnu, ou trop de points.</summary>
+    InvalidTag,
+
     /// <summary>Trop de demandes en attente pour ce séjour.</summary>
     TooManyPendingRequests,
 

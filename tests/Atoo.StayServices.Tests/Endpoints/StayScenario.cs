@@ -15,9 +15,10 @@ public sealed class StayScenario
 {
     public const string Prefix = "/api/v1/stay-services";
 
-    public StayScenario(StayApi api, StayPresence presence = StayPresence.InHouse)
+    public StayScenario(StayApi api, StayPresence presence = StayPresence.InHouse, Guid? hotelId = null)
     {
         Api = api;
+        HotelId = hotelId ?? Guid.NewGuid();
         Reference = $"ATOO-{Guid.NewGuid():N}"[..20].ToUpperInvariant();
         if (presence != StayPresence.NotArrived)
         {
@@ -42,7 +43,7 @@ public sealed class StayScenario
         Api.PublishAsync("stay.checked_out", TestMessages.CheckedOut(ReservationId, Reference, HotelId, GuestId));
 
     public StayApi Api { get; }
-    public Guid HotelId { get; } = Guid.NewGuid();
+    public Guid HotelId { get; }
     public Guid GuestId { get; } = Guid.NewGuid();
     public Guid EmployeeId { get; } = Guid.NewGuid();
     public string Reference { get; }

@@ -33,6 +33,11 @@ public static class StayServiceEndpoints
         // Les avis des voyageurs, lus par l'équipe ATOO (platform.reservations.read).
         routes.MapGet($"{Prefix}/backoffice/feedback", (int? days, Guid? establishmentId, FeedbackService feedback, CancellationToken ct) =>
             feedback.ListForBackofficeAsync(days, establishmentId, ct)).RequireAuthorization(AtooPolicies.FeedbackRead);
+
+        // Même lecture, au format StayReview v1 (groupé, en pages) : celle que les fronts doivent utiliser.
+        routes.MapGet($"{Prefix}/backoffice/reviews", (
+            int? days, Guid? establishmentId, int? limit, string? cursor, FeedbackService feedback, CancellationToken ct) =>
+            feedback.PageForBackofficeAsync(days, establishmentId, limit, cursor, ct)).RequireAuthorization(AtooPolicies.FeedbackRead);
         return routes;
     }
 

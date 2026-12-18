@@ -64,8 +64,8 @@ référence.
 | `GET /client/stays/{reference}/requests` | Ses demandes pour ce séjour, les plus récentes d'abord | 200, liste |
 | `POST /client/stays/{reference}/requests` `{category, message}` | Demander | 201, la demande |
 | `POST /client/stays/{reference}/requests/{id}/cancel` | Annuler (si encore en attente) | 200, la demande |
-| `GET /client/stays/{reference}/feedback` | Son avis | 200 `{rating, comment, updatedAt}`, ou **204** s'il n'en a pas |
-| `PUT /client/stays/{reference}/feedback` `{rating, comment}` | Noter (remplace l'avis précédent) | 200, l'avis |
+| `GET /client/stays/{reference}/feedback` | Son avis | 200 `{rating, tags, comment, updatedAt}`, ou **204** s'il n'en a pas |
+| `PUT /client/stays/{reference}/feedback` `{rating, tags?, comment}` | Noter (remplace l'avis précédent) | 200, l'avis |
 
 Règles :
 - Demander : seulement **une fois l'arrivée enregistrée** et avant le départ
@@ -235,6 +235,7 @@ applications relisent l'état par l'API.
 | `DECLINE_REASON_REQUIRED` | 400 | Refus sans raison |
 | `INVALID_RATING` | 400 | Note absente ou hors de 1 à 5 |
 | `COMMENT_TOO_LONG` | 400 | Commentaire de plus de 500 caractères |
+| `INVALID_TAG` | 400 | Point coché inconnu, ou plus de 6 points |
 | `REQUEST_NOT_FOUND` | 404 | Demande inexistante, d'un autre voyageur ou d'un autre hôtel |
 | `STAY_NOT_IN_HOUSE` | 409 | Demande avant l'arrivée ou après le départ (ou séjour d'un autre) |
 | `STAY_NOT_STARTED` | 409 | Avis avant l'arrivée (ou séjour d'un autre) |
@@ -285,7 +286,8 @@ permission absente : 403.
 
 | Méthode et chemin | Rôle |
 | --- | --- |
-| `GET /backoffice/feedback?days=30&establishmentId={uuid}` | Les avis de la période, le plus récent d'abord (1 000 au plus) |
+| `GET /backoffice/reviews?days=30&establishmentId={uuid}&limit=50&cursor=…` | **À utiliser.** Les avis de la période en pages, format StayReview v1 (atoo-contracts) |
+| `GET /backoffice/feedback?days=30&establishmentId={uuid}` | Ancienne forme, gardée tant que le back-office en ligne la lit : le plus récent d'abord (1 000 au plus) |
 
 `days` va de 1 à 365 (30 par défaut) et porte sur la date du dernier envoi de
 l'avis ; `establishmentId` est facultatif. Chaque avis : `reference`,
@@ -293,6 +295,16 @@ l'avis ; `establishmentId` est facultatif. Chaque avis : `reference`,
 du voyageur, ou `null`), `createdAt`, `updatedAt`, et ce que le service sait du
 séjour : `guestName`, `rooms`, `checkedInAt`, `checkOut` (vides si Hébergement
 ne les a pas envoyés), `presence` (`IN_HOUSE` ou `DEPARTED`).
+
+`/backoffice/reviews` rend `{items, nextCursor, total}`. `limit` va de 1 à
+1 000 (50 par défaut) ; `nextCursor` est opaque, à renvoyer tel quel dans
+`cursor`, `null` à la dernière page. Chaque avis :
+`{id, rating, tags, comment, moment, createdAt, updatedAt, reservation: {reference, checkedInAt, checkOut, rooms, presence}, establishment: {id}, guest: {displayName}}`.
+`tags` : codes des points cochés (`accueil`, `proprete`, `confort`, `calme`,
+`emplacement`, `rapport_qualite_prix`, `bruit`, `equipements`, `attente`,
+`prix`), le libellé est choisi par le front. `comment` : le mot du voyageur
+seul. `moment` : `DURING` ou `AFTER` (dernier envoi avant ou après le départ).
+Un champ peut s'ajouter dans un groupe : un front ignore ce qu'il ne connaît pas.
 
 ## 8. Réceptionniste virtuel (route interne, service Communication)
 

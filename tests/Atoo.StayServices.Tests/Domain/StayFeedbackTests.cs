@@ -23,6 +23,42 @@ public sealed class StayFeedbackTests
     }
 
     [Fact]
+    public void Les_points_coches_sont_gardes_a_part_sans_doublon()
+    {
+        var feedback = StayFeedback.Create(Stay(StayPresence.InHouse), Guest, 2, "Trop de bruit la nuit", Now, ["bruit", " attente ", "bruit"]);
+
+        Assert.Equal(["bruit", "attente"], feedback.Tags);
+        Assert.Equal("Trop de bruit la nuit", feedback.Comment);
+    }
+
+    [Fact]
+    public void Sans_points_la_liste_est_vide()
+    {
+        Assert.Empty(StayFeedback.Create(Stay(StayPresence.InHouse), Guest, 5, null, Now).Tags);
+    }
+
+    [Theory]
+    [InlineData("<script>")]
+    [InlineData("Propreté")]
+    [InlineData("")]
+    public void Un_point_inconnu_est_refuse(string tag)
+    {
+        var error = Assert.Throws<RuleException>(() => StayFeedback.Create(Stay(StayPresence.InHouse), Guest, 4, null, Now, [tag]));
+
+        Assert.Equal(RuleCode.InvalidTag, error.Code);
+    }
+
+    [Fact]
+    public void Six_points_au_plus()
+    {
+        string[] seven = ["accueil", "proprete", "confort", "calme", "emplacement", "rapport_qualite_prix", "prix"];
+
+        var error = Assert.Throws<RuleException>(() => StayFeedback.Create(Stay(StayPresence.InHouse), Guest, 4, null, Now, seven));
+
+        Assert.Equal(RuleCode.InvalidTag, error.Code);
+    }
+
+    [Fact]
     public void Pas_d_avis_avant_l_arrivee()
     {
         var error = Assert.Throws<RuleException>(() => StayFeedback.Create(Stay(StayPresence.NotArrived), Guest, 5, null, Now));

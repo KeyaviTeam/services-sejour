@@ -75,6 +75,71 @@ public sealed class FeedbackService(
             r.CheckedOutAt is not null || r.DepartureLapsed ? StayPresence.Departed : StayPresence.InHouse)).ToList();
     }
 
+    /// <summary>Taille d'une page de /backoffice/reviews : 50 par défaut, 1 000 au plus.</summary>
+    public const int DefaultPageSize = 50;
+
+    /// <summary>
+    /// Les avis de la période, en pages (contrat StayReview v1). Le curseur est
+    /// opaque pour le front : il peut changer de forme sans le casser.
+    /// </summary>
+    public async Task<PageView<StayReviewView>> PageForBackofficeAsync(
+        int? days, Guid? establishmentId, int? limit, string? cursor, CancellationToken ct)
+    {
+        var span = days ?? DefaultDays;
+        if (span < 1 || span > MaxDays)
+        {
+            throw new RuleException(RuleCode.InvalidRequest, $"La période va de 1 à {MaxDays} jours.");
+        }
+        if (establishmentId == Guid.Empty)
+        {
+            throw new RuleException(RuleCode.InvalidRequest, "Établissement invalide.");
+        }
+        var size = limit ?? DefaultPageSize;
+        if (size < 1 || size > MaxListed)
+        {
+            throw new RuleException(RuleCode.InvalidRequest, $"Une page va de 1 à {MaxListed} avis.");
+        }
+        var skip = PageCursor.Read(cursor);
+
+        var since = clock.GetUtcNow().AddDays(-span);
+        var query = db.StayFeedbacks.AsNoTracking().Where(f => f.UpdatedAt >= since);
+        if (establishmentId is { } hotel)
+        {
+            query = query.Where(f => f.EstablishmentId == hotel);
+        }
+        var total = await query.CountAsync(ct);
+
+        var rows = await (
+            from f in query
+            join s in db.Stays.AsNoTracking() on f.ReservationReference equals s.Reference into joined
+            from s in joined.DefaultIfEmpty()
+            orderby f.UpdatedAt descending, f.Id descending
+            select new { Feedback = f, Stay = s })
+            .Skip(skip)
+            .Take(size)
+            .ToListAsync(ct);
+
+        var items = rows.Select(r => Review(r.Feedback, r.Stay)).ToList();
+        var next = skip + items.Count < total ? PageCursor.Write(skip + items.Count) : null;
+        return new PageView<StayReviewView>(items, next, total);
+    }
+
+    private static StayReviewView Review(StayFeedback f, Stay? s)
+    {
+        var departedAt = s?.CheckedOutAt ?? (s is { DepartureLapsed: true } ? s.DepartureAt : null);
+        return new StayReviewView(
+            f.Id, f.Rating, f.Tags, f.Comment,
+            departedAt is { } gone && f.UpdatedAt >= gone ? ReviewMoment.After : ReviewMoment.During,
+            f.CreatedAt, f.UpdatedAt,
+            new ReviewReservationView(
+                f.ReservationReference, s?.CheckedInAt, s?.CheckOut,
+                (s?.Rooms ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                // Même règle que Stay.Presence ; un avis n'existe qu'après l'arrivée.
+                s is not null && (s.CheckedOutAt is not null || s.DepartureLapsed) ? StayPresence.Departed : StayPresence.InHouse),
+            new ReviewEstablishmentView(f.EstablishmentId),
+            new ReviewGuestView(s?.GuestName));
+    }
+
     /// <summary>L'avis du voyageur sur ce séjour, ou <c>null</c> s'il n'en a pas donné.</summary>
     public async Task<FeedbackView?> GetForGuestAsync(Guid guestId, string reference, CancellationToken ct)
     {
@@ -100,12 +165,12 @@ public sealed class FeedbackService(
                 var feedback = await db.StayFeedbacks.SingleOrDefaultAsync(f => f.ReservationReference == key, ct);
                 if (feedback is null)
                 {
-                    feedback = StayFeedback.Create(stay, guestId, rating, body.Comment, clock.GetUtcNow());
+                    feedback = StayFeedback.Create(stay, guestId, rating, body.Comment, clock.GetUtcNow(), body.Tags);
                     db.StayFeedbacks.Add(feedback);
                 }
                 else
                 {
-                    feedback.Rate(stay, rating, body.Comment, clock.GetUtcNow());
+                    feedback.Rate(stay, rating, body.Comment, clock.GetUtcNow(), body.Tags);
                 }
 
                 await db.SaveChangesAsync(ct);

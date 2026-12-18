@@ -64,6 +64,7 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
             or RuleCode.DeclineReasonRequired
             or RuleCode.InvalidRating
             or RuleCode.CommentTooLong
+            or RuleCode.InvalidTag
             or RuleCode.InvalidMenuItem
             or RuleCode.InvalidOrder
             or RuleCode.InvalidBookingTime => StatusCodes.Status400BadRequest,

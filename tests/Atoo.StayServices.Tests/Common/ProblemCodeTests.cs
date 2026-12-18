@@ -23,6 +23,7 @@ public sealed class ProblemCodeTests
         { RuleCode.DeclineReasonRequired, "DECLINE_REASON_REQUIRED", 400 },
         { RuleCode.InvalidRating, "INVALID_RATING", 400 },
         { RuleCode.CommentTooLong, "COMMENT_TOO_LONG", 400 },
+        { RuleCode.InvalidTag, "INVALID_TAG", 400 },
         { RuleCode.TooManyPendingRequests, "TOO_MANY_PENDING_REQUESTS", 429 },
         { RuleCode.ApiRateLimitExceeded, "API_RATE_LIMIT_EXCEEDED", 429 },
         { RuleCode.InvalidMenuItem, "INVALID_MENU_ITEM", 400 },

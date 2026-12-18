@@ -90,12 +90,54 @@ public sealed record HotelRequestView(
         r.RequestedFor, r.AwaitingGuestApproval, r.BillingStatus);
 }
 
-public sealed record FeedbackView(int Rating, string? Comment, DateTimeOffset UpdatedAt)
+/// <summary>
+/// L'avis vu par le voyageur. <c>Tags</c> s'ajoute aux champs d'avant : une
+/// appli qui ne le connaît pas l'ignore (contrat atoo-contracts, StayReview v1).
+/// </summary>
+public sealed record FeedbackView(int Rating, IReadOnlyList<string> Tags, string? Comment, DateTimeOffset UpdatedAt)
 {
-    public static FeedbackView Of(StayFeedback f) => new(f.Rating, f.Comment, f.UpdatedAt);
+    public static FeedbackView Of(StayFeedback f) => new(f.Rating, f.Tags, f.Comment, f.UpdatedAt);
+}
+
+/// <summary>Une page d'une liste : on y ajoute des champs (compteurs…) sans casser les fronts.</summary>
+public sealed record PageView<T>(IReadOnlyList<T> Items, string? NextCursor, int Total);
+
+/// <summary>Moment où l'avis a été donné (dernier envoi) : à l'hôtel, ou après le départ.</summary>
+public enum ReviewMoment
+{
+    During,
+    After,
 }
 
 /// <summary>
+/// Un avis vu par l'équipe ATOO, regroupé par sujet (contrat StayReview v1,
+/// atoo-contracts/openapi/sejour.yaml). Un champ nouveau entre dans son groupe ;
+/// renommer ou retirer un champ demande une v2.
+/// </summary>
+public sealed record StayReviewView(
+    Guid Id,
+    int Rating,
+    IReadOnlyList<string> Tags,
+    string? Comment,
+    ReviewMoment Moment,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    ReviewReservationView Reservation,
+    ReviewEstablishmentView Establishment,
+    ReviewGuestView Guest);
+
+/// <summary>Ce que le service sait du séjour ; vide si Hébergement ne l'a pas envoyé.</summary>
+public sealed record ReviewReservationView(
+    string Reference, DateTimeOffset? CheckedInAt, DateOnly? CheckOut, IReadOnlyList<string> Rooms, StayPresence Presence);
+
+/// <summary>L'hôtel ; son nom viendra ici quand le service le connaîtra.</summary>
+public sealed record ReviewEstablishmentView(Guid Id);
+
+public sealed record ReviewGuestView(string? DisplayName);
+
+/// <summary>
+/// Ancienne forme, gardée pour le back-office déjà en ligne : remplacée par
+/// <see cref="StayReviewView"/> (route /backoffice/reviews).
 /// Un avis vu par l'équipe ATOO : la note, le commentaire tel qu'envoyé, et
 /// ce que le service sait du séjour (nom, chambres, dates, présence). Les
 /// champs du séjour sont vides si Hébergement ne les a pas envoyés.
@@ -146,7 +188,8 @@ public sealed record DeclineRequestBody(string? Note);
 
 public sealed record AssignRequestBody(string? Assignee);
 
-public sealed record RateStayBody(int? Rating, string? Comment);
+/// <summary><c>Tags</c> : codes des points cochés (facultatif ; les anciennes applis ne l'envoient pas).</summary>
+public sealed record RateStayBody(int? Rating, string? Comment, List<string>? Tags = null);
 
 /// <summary>Une ligne de commande : un service de la carte et sa quantité. Jamais de prix : il est lu dans la carte.</summary>
 public sealed record OrderLineBody(Guid? MenuItemId, int? Quantity);
