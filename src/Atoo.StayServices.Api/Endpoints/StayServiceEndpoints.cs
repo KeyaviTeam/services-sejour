@@ -71,6 +71,9 @@ public static class StayServiceEndpoints
             return Results.Created($"{http.Request.Path}/{created.PublicId}", created);
         });
 
+        stay.MapGet("/rooms", (string reference, ClaimsPrincipal user, StayRequestService requests, CancellationToken ct) =>
+            requests.RoomsForGuestAsync(CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), ct));
+
         stay.MapGet("/menu", (string reference, ClaimsPrincipal user, MenuService menu, CancellationToken ct) =>
             menu.GuestMenuAsync(CallerIdentity.RequireSubjectId(user), RequestGuards.ValidReference(reference), ct));
 

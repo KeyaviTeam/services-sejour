@@ -27,4 +27,27 @@ public sealed record StayContext(
     Guid EstablishmentId,
     string? GuestName,
     string? RoomNumber,
-    StayPresence Presence);
+    StayPresence Presence)
+{
+    /// <summary>Les chambres du séjour, une par une (« 101, 102 » donne 101 et 102).</summary>
+    public IReadOnlyList<string> Rooms =>
+        RoomNumber is null ? [] : [.. RoomNumber.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+
+    /// <summary>
+    /// Le séjour vu pour UNE de ses chambres : une demande dit où aller.
+    /// Sans chambre choisie, toutes les chambres restent (une seule chambre,
+    /// ou une appli qui ne demande pas encore). Une chambre qui n'est pas du
+    /// séjour est refusée.
+    /// </summary>
+    public StayContext ForRoom(string? room)
+    {
+        var wanted = room?.Trim();
+        if (string.IsNullOrEmpty(wanted))
+        {
+            return this;
+        }
+        var match = Rooms.FirstOrDefault(r => string.Equals(r, wanted, StringComparison.OrdinalIgnoreCase))
+            ?? throw new Common.RuleException(Common.RuleCode.InvalidRequest, "Cette chambre ne fait pas partie du séjour.");
+        return this with { RoomNumber = match };
+    }
+}

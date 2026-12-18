@@ -66,7 +66,7 @@ public sealed partial class StayRequestService(
         // n'apprend rien.
         var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse();
 
-        var request = ServiceRequest.Submit(stay, guestId, category, body.Message, clock.GetUtcNow());
+        var request = ServiceRequest.Submit(stay.ForRoom(body.Room), guestId, category, body.Message, clock.GetUtcNow());
 
         // Deux envois au même instant peuvent dépasser la limite d'une unité :
         // c'est un garde-fou contre l'inondation, pas une règle comptable, et
@@ -183,7 +183,7 @@ public sealed partial class StayRequestService(
             throw new RuleException(RuleCode.InvalidOrder, "Chaque service apparaît une fois, avec sa quantité.");
         }
 
-        var stay = await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse();
+        var stay = (await stays.FindForGuestAsync(reference, guestId, ct) ?? throw ServiceRequest.NotInHouse()).ForRoom(body.Room);
         var now = clock.GetUtcNow();
 
         var ids = lines.Select(l => l.MenuItemId!.Value).ToList();
@@ -295,7 +295,7 @@ public sealed partial class StayRequestService(
             throw new RuleException(RuleCode.StayNotInHouse, "Ce client n'est pas installé à l'hôtel : enregistrez d'abord son arrivée.");
         }
         // Sans compte voyageur (réservation au comptoir) : la demande n'appartient à aucun compte de l'appli.
-        var request = ServiceRequest.Submit(found.Context, found.GuestId ?? Guid.Empty, category, body.Message, clock.GetUtcNow());
+        var request = ServiceRequest.Submit(found.Context.ForRoom(body.Room), found.GuestId ?? Guid.Empty, category, body.Message, clock.GetUtcNow());
         request.EnteredAtDesk(employeeId);
         if (body.Assignee is not null)
         {
@@ -315,6 +315,13 @@ public sealed partial class StayRequestService(
         metrics.RequestCreated(category);
         await NotifyAsync(request, RequestChange.Created);
         return HotelRequestView.Of(request);
+    }
+
+    /// <summary>Les chambres du séjour du voyageur, pour qu'il choisisse où va sa demande.</summary>
+    public async Task<IReadOnlyList<string>> RoomsForGuestAsync(Guid guestId, string reference, CancellationToken ct)
+    {
+        var stay = await stays.FindForGuestAsync(reference, guestId, ct);
+        return stay is null || stay.Presence != StayPresence.InHouse ? throw ServiceRequest.NotInHouse() : stay.Rooms;
     }
 
     public async Task<IReadOnlyList<HotelRequestView>> ListForHotelAsync(Guid hotelId, CancellationToken ct)

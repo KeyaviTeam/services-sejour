@@ -71,6 +71,35 @@ public sealed class RequestFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
+    public async Task Deux_chambres_la_demande_dit_laquelle()
+    {
+        var stay = new StayScenario(_api);
+        await _api.PublishAsync("stay.checked_in",
+            TestMessages.CheckedIn(stay.ReservationId, stay.Reference, stay.HotelId, stay.GuestId, rooms: ["101", "102"], guestName: "Awa Traoré"));
+
+        // Le voyageur voit ses deux chambres pour choisir.
+        var rooms = await (await stay.Guest.GetAsync($"{stay.GuestRoute()}/rooms")).ReadAsync<List<string>>();
+        Assert.Equal(["101", "102"], rooms);
+
+        var chosen = await stay.Guest.PostAsJsonAsync($"{stay.GuestRoute()}/requests", new { category = "HOUSEKEEPING", message = "Serviettes", room = "102" });
+        Assert.Equal(HttpStatusCode.Created, chosen.StatusCode);
+        Assert.Equal("102", (await chosen.ReadAsync<GuestRequestView>()).RoomCodes);
+
+        // Sans chambre (appli plus ancienne) : les deux, comme avant.
+        var both = await stay.Guest.PostAsJsonAsync($"{stay.GuestRoute()}/requests", new { category = "HOUSEKEEPING", message = "Oreillers" });
+        Assert.Equal("101, 102", (await both.ReadAsync<GuestRequestView>()).RoomCodes);
+
+        // Une chambre qui n'est pas du séjour : refusée.
+        var stranger = await stay.Guest.PostAsJsonAsync($"{stay.GuestRoute()}/requests", new { category = "HOUSEKEEPING", message = "Serviettes", room = "305" });
+        Assert.Equal(HttpStatusCode.BadRequest, stranger.StatusCode);
+
+        // La réception saisit pour la chambre de la ligne choisie.
+        var desk = await stay.Reception.PostAsJsonAsync($"{StayScenario.Prefix}/hotel/requests",
+            new { reference = stay.Reference, category = "ROOM_SERVICE", message = "Eau", room = "101" });
+        Assert.Equal("101", (await desk.ReadAsync<HotelRequestView>()).RoomCodes);
+    }
+
+    [Fact]
     public async Task La_reception_ne_saisit_rien_pour_un_client_pas_arrive_ni_pour_un_autre_hotel()
     {
         var expected = new StayScenario(_api, StayPresence.NotArrived);

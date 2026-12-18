@@ -165,10 +165,11 @@ public sealed record ReservationFileView(IReadOnlyList<HotelRequestView> Request
 // Corps des requêtes. Tout est facultatif pour le désérialiseur : c'est le
 // domaine qui dit ce qui manque, avec un code clair.
 
-public sealed record SubmitRequestBody(string? Category, string? Message);
+/// <param name="Room">Une des chambres du séjour ; vide : toutes (une seule chambre, ou une appli plus ancienne).</param>
+public sealed record SubmitRequestBody(string? Category, string? Message, string? Room = null);
 
 /// <summary>Demande saisie par la réception pour un séjour : catégorie, texte, et la personne qui s'en charge (facultatif).</summary>
-public sealed record HotelSubmitRequestBody(string? Reference, string? Category, string? Message, string? Assignee);
+public sealed record HotelSubmitRequestBody(string? Reference, string? Category, string? Message, string? Assignee, string? Room = null);
 
 /// <summary>
 /// Demande envoyée par le réceptionniste virtuel (route interne). <c>SourceId</c>
@@ -206,7 +207,7 @@ public sealed record OrderLineBody(Guid? MenuItemId, int? Quantity);
 /// montré (<c>null</c> si un service est sur demande) ; s'il ne correspond
 /// plus à la carte, la commande est refusée.
 /// </summary>
-public sealed record OrderBody(IReadOnlyList<OrderLineBody>? Items, string? Note, DateTimeOffset? RequestedFor, decimal? ExpectedTotal);
+public sealed record OrderBody(IReadOnlyList<OrderLineBody>? Items, string? Note, DateTimeOffset? RequestedFor, decimal? ExpectedTotal, string? Room = null);
 
 /// <summary>Un service de la carte, tel que l'hôtel (ou ATOO) le saisit. Heures au format HH:mm.</summary>
 public sealed record MenuItemBody(
