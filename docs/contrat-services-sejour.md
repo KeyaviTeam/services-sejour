@@ -102,7 +102,7 @@ absent), `ESTABLISHMENT_ACCESS_DENIED` (pas dans cet hôtel) ou
 | Méthode et chemin | Rôle |
 | --- | --- |
 | `GET /hotel/requests` | Demandes ouvertes, puis closes depuis moins de 24 h (500 au plus) |
-| `GET /hotel/reservations/{reference}` | Fiche : `{requests: [...], feedback: {...} \| null}` |
+| `GET /hotel/reservations/{reference}` | Fiche : `{requests: [...], feedback: null}`. L'avis du voyageur n'est jamais envoyé à l'hôtel : il se lit dans le back-office (§ 7). `feedback` reste, toujours `null`, le temps que Business ne le lise plus |
 | `POST /hotel/requests/{id}/accept` `{note?, amount?, delayMinutes?, assignee?}` | Accepter |
 | `POST /hotel/requests/{id}/start` | En cours |
 | `POST /hotel/requests/{id}/done` | Terminée |

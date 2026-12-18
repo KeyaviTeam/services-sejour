@@ -155,7 +155,11 @@ public sealed record BackofficeFeedbackView(
     DateOnly? CheckOut,
     StayPresence Presence);
 
-/// <summary>Fiche d'une réservation côté hôtel : ses demandes et l'avis du voyageur.</summary>
+/// <summary>
+/// Fiche d'une réservation côté hôtel : ses demandes. <c>Feedback</c> est
+/// toujours vide (l'avis ne va pas à l'hôtel) ; le champ partira avec le
+/// contrat des services du séjour.
+/// </summary>
 public sealed record ReservationFileView(IReadOnlyList<HotelRequestView> Requests, FeedbackView? Feedback);
 
 // Corps des requêtes. Tout est facultatif pour le désérialiseur : c'est le

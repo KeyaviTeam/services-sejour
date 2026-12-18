@@ -94,18 +94,20 @@ public sealed class FeedbackFlowTests(PostgresFixture database) : IDisposable
     }
 
     [Fact]
-    public async Task La_reception_lit_l_avis_dans_la_fiche_de_la_reservation()
+    public async Task La_reception_ne_voit_pas_l_avis_dans_la_fiche_de_la_reservation()
     {
         var stay = new StayScenario(_api);
         await stay.SubmittedAsync();
-        await RateAsync(stay, new { rating = 4, comment = "Bon séjour" });
+        await RateAsync(stay, new { rating = 2, comment = "Chambre bruyante" });
 
-        var file = await (await stay.Reception.GetAsync($"{StayScenario.Prefix}/hotel/reservations/{stay.Reference}"))
-            .ReadAsync<ReservationFileView>();
+        var response = await stay.Reception.GetAsync($"{StayScenario.Prefix}/hotel/reservations/{stay.Reference}");
+        var raw = await response.Content.ReadAsStringAsync();
+        var file = System.Text.Json.JsonSerializer.Deserialize<ReservationFileView>(raw, Json.Options);
 
-        Assert.Single(file.Requests);
-        Assert.Equal(4, file.Feedback!.Rating);
-        Assert.Equal("Bon séjour", file.Feedback.Comment);
+        // Les demandes restent ; l'avis, ni sa note ni son texte, n'est envoyé.
+        Assert.Single(file!.Requests);
+        Assert.Null(file.Feedback);
+        Assert.DoesNotContain("Chambre bruyante", raw, StringComparison.Ordinal);
     }
 
     [Fact]

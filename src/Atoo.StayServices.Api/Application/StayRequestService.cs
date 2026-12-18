@@ -292,9 +292,13 @@ public sealed partial class StayRequestService(
     }
 
     /// <summary>
-    /// Fiche d'une réservation : toutes ses demandes et l'avis du voyageur.
+    /// Fiche d'une réservation : toutes ses demandes.
     /// Lue dans nos seules données, filtrées sur l'hôtel de l'employé : une
     /// réservation d'un autre hôtel donne une fiche vide.
+    /// L'avis du voyageur n'est jamais montré à l'hôtel : il se lit dans le
+    /// back-office Atoo (décision du 10 décembre 2026, confirmée le 18).
+    /// <c>feedback</c> reste dans la réponse, toujours vide, pour ne pas
+    /// casser une version de Business qui le lit encore.
     /// </summary>
     public async Task<ReservationFileView> FileAsync(Guid hotelId, string reference, CancellationToken ct)
     {
@@ -303,9 +307,7 @@ public sealed partial class StayRequestService(
             .Where(r => r.EstablishmentId == hotelId && r.ReservationReference == key)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync(ct);
-        var feedback = await db.StayFeedbacks.AsNoTracking()
-            .SingleOrDefaultAsync(f => f.EstablishmentId == hotelId && f.ReservationReference == key, ct);
-        return new ReservationFileView([.. requests.Select(HotelRequestView.Of)], feedback is null ? null : FeedbackView.Of(feedback));
+        return new ReservationFileView([.. requests.Select(HotelRequestView.Of)], Feedback: null);
     }
 
     public Task<HotelRequestView> AcceptAsync(Guid hotelId, Guid employeeId, Guid requestId, AcceptRequestBody body, CancellationToken ct) =>
