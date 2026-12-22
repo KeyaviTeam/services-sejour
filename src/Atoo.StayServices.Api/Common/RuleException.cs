@@ -45,6 +45,9 @@ public enum RuleCode
     /// <summary>Trop de demandes en attente pour ce séjour.</summary>
     TooManyPendingRequests,
 
+    /// <summary>Page « Santé d'Atoo » : Prometheus est arrêté, injoignable ou ne reçoit plus rien.</summary>
+    MeasuresUnavailable,
+
     /// <summary>Limite générale de requêtes dépassée (même code que l'ancien backend).</summary>
     ApiRateLimitExceeded,
 

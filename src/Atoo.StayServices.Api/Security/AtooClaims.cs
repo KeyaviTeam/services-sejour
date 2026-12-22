@@ -94,6 +94,9 @@ public static class AtooPolicies
     /// <summary>Équipe ATOO qui lit les avis des voyageurs, tous hôtels (<c>platform.reservations.read</c>).</summary>
     public const string FeedbackRead = "atoo-feedback-read";
 
+    /// <summary>Équipe ATOO qui suit la santé de la plateforme (<c>platform.settings.manage</c>).</summary>
+    public const string HealthRead = "atoo-health-read";
+
     /// <summary>
     /// Réceptionniste virtuel (service Communication) : lire la carte d'un
     /// hôtel, créer une demande au nom du voyageur qui a appelé.
@@ -116,7 +119,7 @@ public static class AtooPermissions
     /// <summary>Changer les prix (dont la carte des services).</summary>
     public const string TarifsUpdate = "tarifs.update";
 
-    /// <summary>Back-office : réglages de la plateforme, dont la carte de départ.</summary>
+    /// <summary>Back-office : réglages de la plateforme, dont la carte de départ, et page « Santé d'Atoo ».</summary>
     public const string PlatformSettings = "platform.settings.manage";
 
     /// <summary>

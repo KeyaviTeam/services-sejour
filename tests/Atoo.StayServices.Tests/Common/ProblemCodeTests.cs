@@ -26,6 +26,7 @@ public sealed class ProblemCodeTests
         { RuleCode.InvalidTag, "INVALID_TAG", 400 },
         { RuleCode.TooManyPendingRequests, "TOO_MANY_PENDING_REQUESTS", 429 },
         { RuleCode.ApiRateLimitExceeded, "API_RATE_LIMIT_EXCEEDED", 429 },
+        { RuleCode.MeasuresUnavailable, "MEASURES_UNAVAILABLE", 503 },
         { RuleCode.InvalidMenuItem, "INVALID_MENU_ITEM", 400 },
         { RuleCode.MenuItemNotFound, "MENU_ITEM_NOT_FOUND", 404 },
         { RuleCode.MenuFull, "MENU_FULL", 409 },

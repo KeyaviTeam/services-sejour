@@ -88,6 +88,9 @@ public static class KeycloakAuthentication
             .AddPolicy(AtooPolicies.FeedbackRead, p => p
                 .RequireClaim(AtooClaims.Kind, CallerKinds.Backoffice)
                 .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformReservationsRead)))
+            .AddPolicy(AtooPolicies.HealthRead, p => p
+                .RequireClaim(AtooClaims.Kind, CallerKinds.Backoffice)
+                .AddRequirements(new BackofficePermissionRequirement(AtooPermissions.PlatformSettings)))
             .AddPolicy(AtooPolicies.InternalReceptionist, p => p.RequireClaim(AtooClaims.Kind, CallerKinds.Service));
 
         return services;

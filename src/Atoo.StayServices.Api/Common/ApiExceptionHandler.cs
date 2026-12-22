@@ -83,6 +83,8 @@ public sealed partial class ApiExceptionHandler(ILogger<ApiExceptionHandler> log
 
         RuleCode.TooManyPendingRequests or RuleCode.ApiRateLimitExceeded => StatusCodes.Status429TooManyRequests,
 
+        RuleCode.MeasuresUnavailable => StatusCodes.Status503ServiceUnavailable,
+
         // Un code ajouté sans statut : un test le signale avant la mise en ligne.
         _ => StatusCodes.Status500InternalServerError,
     };

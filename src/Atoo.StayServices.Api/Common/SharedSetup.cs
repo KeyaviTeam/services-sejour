@@ -6,6 +6,7 @@ using Atoo.StayServices.Api.Messaging;
 using Atoo.StayServices.Api.Realtime;
 using Atoo.StayServices.Api.Security;
 using Atoo.StayServices.Api.Stays;
+using Atoo.StayServices.Api.Supervision;
 
 namespace Atoo.StayServices.Api.Common;
 
@@ -54,6 +55,14 @@ public static class SharedSetup
         services.AddScoped<StayRequestService>();
         services.AddScoped<FeedbackService>();
         services.AddSingleton<IRequestNotifier, SignalRRequestNotifier>();
+
+        // Page « Santé d'Atoo » du back-office : lecture de Prometheus. Sans
+        // adresse, elle répond 503 et le reste du service n'en dépend pas.
+        services.AddOptions<SupervisionOptions>().Bind(configuration.GetSection(SupervisionOptions.SectionName));
+        services.AddHttpClient(PrometheusClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(8));
+        services.AddSingleton<PrometheusClient>();
+        services.AddSingleton<HealthCache>();
+        services.AddSingleton<HealthReader>();
 
         services.AddSingleton(TimeProvider.System);
         services.AddExceptionHandler<ApiExceptionHandler>();

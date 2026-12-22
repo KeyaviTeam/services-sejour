@@ -11,7 +11,7 @@ application `atoo-mobile`, rôle `client`. Employé : realm `business`,
 application `atoo-business`, rôle `hotel-staff`, et l'hôtel pour lequel il
 agit dans l'en-tête `X-Establishment-Id`. Équipe ATOO : realm `business`,
 application `atoo-backoffice`, rôle `atoo-admin` — **seulement** la carte de
-départ (section 6) ; ailleurs 403. Un compte de service n'entre que s'il est
+départ (section 6), les avis (section 7) et la santé (section 9) ; ailleurs 403. Un compte de service n'entre que s'il est
 listé dans `Atoo:Keycloak:ServiceApplications`, et seulement sur les routes
 internes (section 8) ; tout autre : 401.
 
@@ -252,6 +252,7 @@ applications relisent l'état par l'API.
 | `NOTHING_TO_APPROVE` | 409 | Aucun prix n'attend l'accord du voyageur |
 | `TOO_MANY_PENDING_REQUESTS` | 429 | 5 demandes déjà en attente |
 | `API_RATE_LIMIT_EXCEEDED` | 429 | Limite générale de requêtes (avec `Retry-After`) |
+| `MEASURES_UNAVAILABLE` | 503 | Prometheus arrêté, absent, ou sans mesure récente |
 
 S'y ajoutent les refus d'accès communs : `TOKEN_INVALID` (401, jeton absent,
 expiré ou non admis), `FORBIDDEN_ACTOR_TYPE` (403, un voyageur sur une route
@@ -321,3 +322,23 @@ voyageur ni de l'hôtel (403).
 | `POST /stays/{reference}/requests` `{ sourceId, guestId, category, message }` | Demande prise au téléphone, au nom du voyageur `guestId`. Mêmes règles qu'une demande écrite (séjour à lui, installé, 500 caractères, limite des demandes en attente). `201` créée ; `200` si `sourceId` a déjà servi pour ce même voyageur et ce séjour (renvoi, aucun doublon) ; `400 INVALID_REQUEST` s'il a servi ailleurs. |
 
 La réception voit la demande dans sa liste comme les autres, et la traite.
+
+## 9. Santé d'Atoo (back-office ATOO)
+
+Permission `platform.settings.manage`. Lecture seule. Schémas :
+`atoo-contracts/openapi/sante.yaml`.
+
+| Route | Réponse | Gardée en mémoire |
+| --- | --- | --- |
+| `GET /api/v1/stay-services/backoffice/health/overview` | État des neuf services, causes, serveur, base, messages, redémarrages, minute par minute sur une heure | 15 s |
+| `GET …/health/services/{code}?period=1h\|24h\|7d` | Courbe d'un service, connexions, mémoire | 30 s |
+| `GET …/health/watch` | Ce qui va casser, 15 derniers jours, incidents | 10 min |
+
+- Le service interroge Prometheus avec des requêtes écrites dans le code : rien
+  de ce que l'appelant envoie n'entre dans une requête.
+- Il renvoie des codes et des nombres ; les phrases sont écrites par l'appli.
+- `null` veut dire « pas mesuré », jamais zéro.
+- États : `UNKNOWN`, `OK`, `SLOW` (une demande sur 20 dépasse 1 s, 20 demandes au
+  moins en 5 min), `ERRORS` (plus de 5 % et 5 erreurs au moins), `DOWN`.
+- Si Services du séjour est lui-même arrêté, la page ne répond plus et le dit ;
+  Grafana reste accessible.

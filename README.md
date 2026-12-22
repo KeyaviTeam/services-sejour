@@ -181,6 +181,9 @@ désordre), les accès simultanés, le temps réel réel (SignalR) et les jetons
 | `RabbitMq__Enabled` | `false` coupe l'écoute des messages (tests seulement). |
 | `Atoo__Cors__AllowedOrigins__0` | Origine web autorisée (Atoo Business). Liste vide : aucun navigateur. |
 | `Atoo__RateLimit__PermitsPerMinute`, `__Burst`, `__AnonymousPermitsPerMinute` | Limite de requêtes. |
+| `Supervision__PrometheusUrl` | Prometheus, joignable seulement dans le réseau Docker. Vide : la page « Santé d'Atoo » répond 503. |
+| `Supervision__LogsUrl` | Adresse de Grafana, pour le bouton « Ouvrir les journaux ». Vide : pas de bouton. |
+| `Supervision__BackupInPlace` | `true` quand les sauvegardes existent : retire « Sauvegarde » des choses à faire. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Collecteur de métriques. Absent : rien n'est exporté. |
 
 Une configuration incomplète empêche le démarrage (message clair, jamais la

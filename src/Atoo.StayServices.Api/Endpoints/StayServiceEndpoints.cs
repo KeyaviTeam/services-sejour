@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Atoo.StayServices.Api.Application;
 using Atoo.StayServices.Api.Security;
+using Atoo.StayServices.Api.Supervision;
 
 namespace Atoo.StayServices.Api.Endpoints;
 
@@ -38,7 +39,17 @@ public static class StayServiceEndpoints
         routes.MapGet($"{Prefix}/backoffice/reviews", (
             int? days, Guid? establishmentId, int? limit, string? cursor, FeedbackService feedback, CancellationToken ct) =>
             feedback.PageForBackofficeAsync(days, establishmentId, limit, cursor, ct)).RequireAuthorization(AtooPolicies.FeedbackRead);
+
+        MapHealthRoutes(routes.MapGroup($"{Prefix}/backoffice/health").RequireAuthorization(AtooPolicies.HealthRead));
         return routes;
+    }
+
+    /// <summary>« Santé d'Atoo » (back-office) : les mesures de la plateforme, en lecture seule.</summary>
+    private static void MapHealthRoutes(RouteGroupBuilder health)
+    {
+        health.MapGet("/overview", (HealthReader reader, CancellationToken ct) => reader.OverviewAsync(ct));
+        health.MapGet("/services/{code}", (string code, string? period, HealthReader reader, CancellationToken ct) => reader.ServiceAsync(code, period, ct));
+        health.MapGet("/watch", (HealthReader reader, CancellationToken ct) => reader.WatchAsync(ct));
     }
 
     /// <summary>Réceptionniste virtuel (Communication) : lire la carte, créer une demande au nom du voyageur.</summary>
